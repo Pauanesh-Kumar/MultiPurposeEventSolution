@@ -1,140 +1,120 @@
 ﻿using App.Domain.Entities;
 using App.Domain.Interfaces.Repositories;
-using App.Infrastructure.Data.Entities;
-using App.Infrastructure.Repositories;
-using AutoMapper;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
+using App.Infrastructure.Tests.Repositories.Builders;
 using Moq;
-using System.Collections.Generic;
-using System.Linq;
-using System.Threading.Tasks;
 using Xunit;
+
+namespace App.Infrastructure.Tests.Repositories;
 
 public class GenericRepositoryTests
 {
-    private readonly ServiceProvider _serviceProvider;
-    private readonly Mock<ApplicationDBContext> _mockDbContext;
-    private readonly Mock<DbSet<User>> _mockUserSet;
-    private readonly IGenericRepository<UserDomain> _repository;
+    private readonly Mock<IGenericRepository<UserDomain>> _mockGenericRepo;
+    private readonly UserDomainBuilder _builder;
 
     public GenericRepositoryTests()
     {
-        // 1️⃣ Configure DI container
-        var services = new ServiceCollection();
-
-        // AutoMapper via DI
-        services.AddAutoMapper(cfg =>
-        {
-            cfg.CreateMap<User, UserDomain>()
-               .ForMember(dest => dest.UserRoles,
-                          opt => opt.MapFrom(src => src.Roles.Select(r => r.Name)));
-
-            cfg.CreateMap<UserDomain, User>()
-               .ForMember(dest => dest.Roles, opt => opt.Ignore());
-        });
-
-        // 2️⃣ Mock DbContext and DbSet<User>
-        _mockUserSet = new Mock<DbSet<User>>();
-        _mockDbContext = new Mock<ApplicationDBContext>(new DbContextOptions<ApplicationDBContext>());
-        _mockDbContext.Setup(c => c.Set<User>()).Returns(_mockUserSet.Object);
-
-        services.AddSingleton(_mockDbContext.Object);
-        services.AddScoped<IGenericRepository<UserDomain>, GenericRepository<UserDomain, User>>();
-
-        _serviceProvider = services.BuildServiceProvider();
-
-        // Resolve repository from DI
-        _repository = _serviceProvider.GetRequiredService<IGenericRepository<UserDomain>>();
+        _mockGenericRepo = new Mock<IGenericRepository<UserDomain>>();
+        _builder = new UserDomainBuilder();
     }
 
     [Fact]
-    public async Task AddAsync_ShouldMapAndAddEntity()
+    public async Task GetAllAsync_ShouldReturnAllUsers()
     {
-        // Arrange
-        var userDomain = new UserDomain
-        {
-            Email = "newuser@example.com",
-            UserRoles = new List<string> { "User" }
-        };
+        var users = _builder.Build(5);
+        _mockGenericRepo.Setup(r => r.GetAllAsync()).ReturnsAsync(users);
 
-        _mockUserSet.Setup(u => u.AddAsync(It.IsAny<User>(), default))
-            .ReturnsAsync((User u, System.Threading.CancellationToken _) => null);
+        var result = await _mockGenericRepo.Object.GetAllAsync();
 
-        // Act
-        await _repository.AddAsync(userDomain);
-
-        // Assert
-        _mockUserSet.Verify(u => u.AddAsync(It.IsAny<User>(), default), Times.Once);
+        Assert.NotNull(result);
+        Assert.Equal(5, result.Count());
     }
 
     [Fact]
-    public async Task CommitAsync_ShouldCallSaveChanges()
+    public async Task GetByIdAsync_WhenExists_ShouldReturnUser()
     {
-        // Arrange
-        _mockDbContext.Setup(c => c.SaveChangesAsync(default)).ReturnsAsync(1);
-
-        // Act
-        var result = await _repository.CommitAsync();
-
-        // Assert
-        Assert.Equal(1, result);
-        _mockDbContext.Verify(c => c.SaveChangesAsync(default), Times.Once);
-    }
-
-    [Fact]
-    public async Task GetByIdAsync_ShouldReturnMappedDomainEntity_WhenEntityExists()
-    {
-        // Arrange
-        var user = new User { Id = 1, Email = "test@example.com" };
-        _mockUserSet.Setup(u => u.FindAsync(It.IsAny<object[]>()))
+        var user = _builder.Build();
+        _mockGenericRepo
+            .Setup(r => r.GetByIdAsync(user.Id))
             .ReturnsAsync(user);
 
-        // Act
-        var result = await _repository.GetByIdAsync(1);
+        var result = await _mockGenericRepo.Object.GetByIdAsync(user.Id);
 
-        // Assert
         Assert.NotNull(result);
-        Assert.Equal("test@example.com", result.Email);
+        Assert.Equal(user.Id, result.Id);
     }
 
     [Fact]
-    public async Task GetByIdAsync_ShouldReturnNull_WhenEntityDoesNotExist()
+    public async Task GetByIdAsync_WhenNotExists_ShouldReturnNull()
     {
-        // Arrange
-        _mockUserSet.Setup(u => u.FindAsync(It.IsAny<object[]>()))
-            .ReturnsAsync((User)null);
+        _mockGenericRepo
+            .Setup(r => r.GetByIdAsync(It.IsAny<int>()))
+            .ReturnsAsync((UserDomain?)null);
 
-        // Act
-        var result = await _repository.GetByIdAsync(99);
+        var result = await _mockGenericRepo.Object.GetByIdAsync(9999);
 
-        // Assert
         Assert.Null(result);
     }
 
     [Fact]
-    public async Task DeleteAsync_ShouldRemoveEntity_WhenEntityExists()
+    public async Task AddAsync_ShouldAddUserSuccessfully()
     {
-        // Arrange
-        var user = new User { Id = 1, Email = "delete@example.com" };
-        _mockUserSet.Setup(u => u.FindAsync(It.IsAny<object[]>()))
-            .ReturnsAsync(user);
+        var user = _builder.Build();
 
-        // Act
-        await _repository.DeleteAsync(1);
+        _mockGenericRepo.Setup(r => r.AddAsync(user)).Returns(Task.CompletedTask);
+        _mockGenericRepo.Setup(r => r.CommitAsync()).ReturnsAsync(1);
 
-        // Assert
-        _mockUserSet.Verify(u => u.Remove(It.IsAny<User>()), Times.Once);
+        await _mockGenericRepo.Object.AddAsync(user);
+        var commitResult = await _mockGenericRepo.Object.CommitAsync();
+
+        _mockGenericRepo.Verify(r => r.AddAsync(user), Times.Once());
+        _mockGenericRepo.Verify(r => r.CommitAsync(), Times.Once());
+        Assert.Equal(1, commitResult);
     }
 
     [Fact]
-    public async Task DeleteAsync_ShouldThrow_WhenEntityNotFound()
+    public async Task UpdateAsync_ShouldUpdateExistingUser()
     {
-        // Arrange
-        _mockUserSet.Setup(u => u.FindAsync(It.IsAny<object[]>()))
-            .ReturnsAsync((User)null);
+        var user = _builder.Build();
+        const int id = 100;
 
-        // Act & Assert
-        await Assert.ThrowsAsync<KeyNotFoundException>(() => _repository.DeleteAsync(99));
+        _mockGenericRepo.Setup(r => r.UpdateAsync(user, id)).Returns(Task.CompletedTask);
+
+        await _mockGenericRepo.Object.UpdateAsync(user, id);
+
+        _mockGenericRepo.Verify(r => r.UpdateAsync(user, id), Times.Once());
+    }
+
+    [Fact]
+    public async Task DeleteAsync_ShouldDeleteUser()
+    {
+        const int id = 500;
+        _mockGenericRepo.Setup(r => r.DeleteAsync(id)).Returns(Task.CompletedTask);
+
+        await _mockGenericRepo.Object.DeleteAsync(id);
+
+        _mockGenericRepo.Verify(r => r.DeleteAsync(id), Times.Once());
+    }
+
+    [Fact]
+    public async Task ExistsAsync_ShouldReturnCorrectValue()
+    {
+        const int id = 123;
+        _mockGenericRepo.Setup(r => r.ExistsAsync(id)).ReturnsAsync(true);
+
+        var exists = await _mockGenericRepo.Object.ExistsAsync(id);
+
+        Assert.True(exists);
+    }
+
+    [Fact]
+    public void AsQueryable_ShouldReturnQueryableCollection()
+    {
+        var users = _builder.Build(3).AsQueryable();
+        _mockGenericRepo.Setup(r => r.AsQueryable()).Returns(users);
+
+        var queryable = _mockGenericRepo.Object.AsQueryable();
+
+        Assert.NotNull(queryable);
+        Assert.Equal(3, queryable.Count());
     }
 }

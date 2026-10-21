@@ -1,0 +1,14 @@
+﻿<Solution>
+  <Folder Name="/Solution Items/">
+    <File Path=".github/workflows/ci.yml" />
+    <File Path="Dockerfile" />
+    <File Path="infra/azure-sql.bicep" />
+    <File Path="k8s/deployment.yaml" />
+    <File Path="k8s/service.yaml" />
+  </Folder>
+  <Project Path="App.API/App.API.csproj" />
+  <Project Path="App.Application/App.Application.csproj" />
+  <Project Path="App.Domain/App.Domain.csproj" />
+  <Project Path="App.Infrastructure/App.Infrastructure.csproj" />
+  <Project Path="App.Infrastructure.Tests/App.Infrastructure.Tests.csproj" />
+</Solution>
