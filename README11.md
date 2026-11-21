@@ -43,7 +43,7 @@ MultiPurposeEventSolution/
 
 ### Important architectural note
 
-The project references currently include a direct reference from `App.Application` to `App.Infrastructure`, as well as the expected reference to `App.Domain`. That dependency is shown as it exists in the repository; it is not the dependency direction usually recommended for a strict Clean Architecture design. The root `Program.cs` is also outside the solution projects; `App.API/App.API.csproj` is the actual web host to run.
+`App.Application` and `App.Infrastructure` depend on `App.Domain`; the API references both and serves as the composition root. The root `Program.cs` is outside the solution projects; `App.API/App.API.csproj` is the actual web host to run.
 
 For visual diagrams of project references, request sequences, and deployment, see [Architecture and workflows](docs/architecture.md).
 
@@ -60,7 +60,7 @@ For visual diagrams of project references, request sequences, and deployment, se
 
 ### 2. Signing in and receiving tokens
 
-1. The client calls `GET /api/Token/generate-token` with `email` and `password` query parameters.
+1. The client calls `POST /api/Token/generate-token` with `email` and `password` in a JSON body over HTTPS.
 2. `TokenController` calls `AuthService`, which delegates to `GenerateTokenUseCase`.
 3. The use case loads the user and asks `PasswordService` to verify the submitted password against the stored BCrypt hash.
 4. If valid, `TokenService` creates a signed JWT access token and a cryptographically random refresh token.
@@ -81,12 +81,12 @@ The JWT bearer middleware validates access tokens on protected requests. The tok
 | Method and route | What it does |
 | --- | --- |
 | `POST /api/User/register-user` | Registers a user. The request body is `RegisterUserDto`. |
-| `GET /api/Token/generate-token` | Verifies credentials supplied as query parameters and returns access and refresh tokens. |
+| `POST /api/Token/generate-token` | Verifies credentials supplied in a `GenerateTokenRequestDto` JSON body and returns access and refresh tokens. |
 | `POST /api/Token/token-refresh` | Validates and replaces an access/refresh-token pair. Request body: `RefreshTokenRequestDto`. |
 
 `PoetryController` is also present, with poem read/create/update/delete routes, and `IPoetryService` describes the expected operations. However, the repository does not contain a poetry-service implementation or register one in dependency injection. Those routes are not a completed, wired feature and should not be presented as working functionality.
 
-> **Credential handling:** The sign-in endpoint currently places the email and password in URL query parameters. URLs can be recorded in browser history, proxies, and logs. In addition, `TokenController` currently writes the supplied email and password to an information-level log message. Before exposing this API to real users, change sign-in to accept credentials in a POST request body and remove sensitive values from logs.
+> **Credential handling:** Sign-in requires a POST JSON body. Existing GET/query-string clients must be updated, and clients should send credentials only over HTTPS.
 
 ## Technology used
 
@@ -120,7 +120,7 @@ dotnet build .\MultiPurposeEventSolution.slnx --configuration Release
 dotnet run --project .\App.API\App.API.csproj
 ```
 
-When the host starts, use the local address it prints and open `/swagger` to explore the API. Database schema setup/migrations must be applied to the configured SQL Server before database-backed calls can succeed.
+When the host starts, use the local address it prints and open `/swagger` to explore the API. The repository has an EF Core model but no checked-in migrations; create/provision a compatible database schema before using database-backed calls.
 
 ## Run tests
 
@@ -137,15 +137,15 @@ The test project covers repository-facing behavior and token mapping. It does no
 The repository includes automation and infrastructure files for an intended Azure deployment:
 
 - `.github/workflows/ci.yml` runs restore, Release build, tests with coverage, and SonarQube analysis on a self-hosted Windows runner.
-- `.github/workflows/cd.yml` describes deploying Azure SQL from `infra/azure-sql.bicep`, selecting an AKS cluster, applying the Kubernetes resources, waiting for rollout, and running EF Core migrations.
+- `.github/workflows/cd.yml` is a gated workflow intended to deploy Azure SQL and Kubernetes resources to AKS; it is not production-ready until image publishing, runtime secrets, and schema deployment are configured.
 - `Dockerfile` builds and publishes the API container.
 - `k8s/deployment.yaml` requests two API replicas; `k8s/service.yaml` exposes them through a Kubernetes `LoadBalancer` service.
 
 These files describe intended infrastructure but the deployment is not currently turnkey. In particular:
 
-1. The CD workflow listens for a workflow named `CI - build, test and push image to ACR`, but the checked-in CI workflow is named `CI - Build, Test, and SonarQube Analysis`.
-2. The Dockerfile uses .NET 9 SDK/runtime images, while the projects target `net10.0`.
-3. The checked-in CI workflow does not build and push the container image that the CD workflow expects in ACR.
+1. CD requires a successful CI run for a push to `main` and the repository variable `ENABLE_AZURE_DEPLOYMENT` set to `true`. Leave it disabled until deployment prerequisites are complete.
+2. The checked-in CI workflow does not build and push the container image that the CD workflow expects in ACR.
+3. CD does not supply the SQL connection string or JWT settings to Kubernetes, and no EF Core migrations are checked in; its database-update command is not ready to use.
 4. Azure, AKS, SQL, and SonarQube secrets and environment values must be configured outside source control. The API also requires a production connection string and JWT signing secret.
 
-Resolve these mismatches and provision the required GitHub secrets before treating the CD workflow as a working release pipeline. See [the deployment flow diagram and notes](docs/architecture.md#ci-and-deployment-workflow) for the visual overview.
+Resolve these issues and provision the required GitHub secrets before enabling CD. See [the deployment flow diagram and notes](docs/architecture.md#ci-and-deployment-workflow) for the visual overview.

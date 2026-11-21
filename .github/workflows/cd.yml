@@ -2,7 +2,7 @@ name: CD - Deploy App and Database
 
 on:
   workflow_run:
-    workflows: ["CI - build, test and push image to ACR"]
+    workflows: ["CI - Build, Test, and SonarQube Analysis"]
     types:
       - completed
 
@@ -13,6 +13,11 @@ env:
 
 jobs:
   deploy:
+    if: >-
+      ${{ vars.ENABLE_AZURE_DEPLOYMENT == 'true' &&
+          github.event.workflow_run.conclusion == 'success' &&
+          github.event.workflow_run.event == 'push' &&
+          github.event.workflow_run.head_branch == 'main' }}
     runs-on: ubuntu-latest
 
     steps:

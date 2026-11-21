@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101a35">
+  <meta name="description" content="Interactive portfolio case study for the Multi-Purpose Event .NET API.">
+  <title>Multi-Purpose Event Solution | Portfolio Case Study</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #17213a;
+      --muted: #62708a;
+      --navy: #101a35;
+      --panel: #fff;
+      --line: #e3e9f2;
+      --teal: #18c5b4;
+      --blue: #4e7bfa;
+      --purple: #8058e8;
+      --gold: #e5a33b;
+      font-family: "Segoe UI", Inter, Arial, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      color: var(--ink);
+      background: radial-gradient(circle at 85% 4%, #dfe9ff 0, transparent 30rem), #f3f6fb;
+    }
+    .shell { width: min(1120px, calc(100% - 36px)); margin: 34px auto 60px; }
+    .hero {
+      position: relative; overflow: hidden; padding: 48px clamp(24px, 6vw, 68px) 42px;
+      color: #fff; border-radius: 30px; background: linear-gradient(125deg, #101a35 10%, #1c3766 100%);
+      box-shadow: 0 24px 70px #18264a2b;
+    }
+    .hero::after { content: ""; position: absolute; width: 290px; height: 290px; right: -72px; top: -102px; border-radius: 50%; background: #18c5b422; border: 1px solid #ffffff24; }
+    .eyebrow { color: #93a6cd; font-size: .78rem; font-weight: 800; letter-spacing: .16em; text-transform: uppercase; }
+    h1 { max-width: 700px; margin: 20px 0 14px; font-size: clamp(2.5rem, 7vw, 5rem); line-height: .98; letter-spacing: -.055em; }
+    .subtitle { max-width: 720px; margin: 0; color: #d3def0; font-size: clamp(1.05rem, 2vw, 1.3rem); line-height: 1.55; }
+    .chips { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 28px; }
+    .chip { padding: 9px 14px; border: 1px solid #ffffff20; border-radius: 999px; background: #ffffff10; color: #f3f6fc; font-size: .78rem; font-weight: 750; letter-spacing: .04em; }
+    .card { margin-top: 22px; padding: clamp(22px, 4vw, 38px); border: 1px solid var(--line); border-radius: 24px; background: var(--panel); box-shadow: 0 12px 40px #1c2b4a0b; }
+    .section-label { margin: 0 0 8px; color: var(--blue); font-size: .78rem; font-weight: 850; letter-spacing: .14em; text-transform: uppercase; }
+    h2 { margin: 0 0 12px; color: var(--navy); font-size: clamp(1.55rem, 3vw, 2.15rem); letter-spacing: -.035em; }
+    p { color: var(--muted); line-height: 1.7; }
+    .tabs { display: flex; gap: 8px; overflow-x: auto; margin: 24px 0 0; padding: 4px 2px 12px; scrollbar-width: thin; }
+    .tab {
+      flex: 0 0 auto; border: 1px solid var(--line); border-radius: 12px; padding: 11px 15px;
+      color: var(--muted); background: #fff; font: inherit; font-size: .9rem; font-weight: 750; cursor: pointer;
+      transition: color .18s ease, background .18s ease, transform .18s ease, border-color .18s ease;
+    }
+    .tab:hover { transform: translateY(-2px); border-color: #b7c8e8; }
+    .tab[aria-selected="true"] { color: #fff; background: var(--navy); border-color: var(--navy); }
+    .tab:focus-visible { outline: 3px solid #18c5b477; outline-offset: 3px; }
+    .panel { display: none; min-height: 300px; padding-top: 17px; animation: appear .28s ease both; }
+    .panel.active { display: block; }
+    @keyframes appear { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+    .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-top: 20px; }
+    .tile { padding: 19px; border: 1px solid var(--line); border-radius: 17px; background: #fbfcff; }
+    .tile strong { display: block; margin-bottom: 7px; color: var(--navy); font-size: 1rem; }
+    .tile p { margin: 0; font-size: .92rem; }
+    .architecture { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 24px 0; }
+    .layer { padding: 18px; border: 1px solid var(--line); border-radius: 16px; background: #fbfcff; }
+    .layer.api, .layer.domain, .dependency-note { grid-column: 1 / -1; }
+    .layer.api { border-color: #b6c8ff; background: #f5f7ff; }
+    .layer.domain { border-color: #9de3d9; background: #effbf9; }
+    .layer .number { color: var(--teal); font-size: .74rem; font-weight: 850; letter-spacing: .08em; }
+    .layer h3 { margin: 8px 0 6px; color: var(--navy); font-size: 1.05rem; }
+    .layer p { margin: 0; font-size: .84rem; line-height: 1.55; }
+    .dependency-note { color: var(--teal); text-align: center; font-size: .88rem; font-weight: 800; }
+    .rule { margin-top: 18px; padding: 15px 18px; border-left: 4px solid var(--teal); border-radius: 10px; background: #e9f9f6; color: #18574f; font-size: .92rem; line-height: 1.6; }
+    .steps { display: grid; gap: 12px; margin: 22px 0 0; padding: 0; list-style: none; counter-reset: flow; }
+    .steps li { position: relative; min-height: 56px; padding: 15px 18px 15px 62px; border: 1px solid var(--line); border-radius: 14px; background: #fbfcff; line-height: 1.5; }
+    .steps li::before { counter-increment: flow; content: counter(flow, decimal-leading-zero); position: absolute; left: 17px; top: 13px; color: var(--purple); font-weight: 850; }
+    .endpoint { display: grid; grid-template-columns: 90px minmax(0, 1fr); align-items: start; gap: 7px 15px; padding: 17px 0; border-bottom: 1px solid var(--line); }
+    .endpoint:last-child { border-bottom: 0; }
+    .method { width: fit-content; padding: 6px 9px; border-radius: 8px; color: #315ed0; background: #edf2ff; font-size: .72rem; font-weight: 850; }
+    code { color: #243963; font-family: Consolas, "Courier New", monospace; overflow-wrap: anywhere; }
+    .endpoint p { grid-column: 2; margin: -5px 0 0; font-size: .9rem; }
+    .status { display: inline-flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: 999px; color: #13745e; background: #e7f8f3; font-size: .83rem; font-weight: 800; }
+    .roadmap { color: #835514; background: #fff3de; }
+    .footer { display: flex; justify-content: space-between; gap: 12px; padding: 22px 4px 0; color: var(--muted); font-size: .84rem; }
+    @media (max-width: 720px) {
+      .shell { width: min(100% - 22px, 1120px); margin-top: 11px; }
+      .hero { border-radius: 22px; }
+      .architecture { grid-template-columns: 1fr 1fr; }
+      .layer:nth-child(2)::after { display: none; }
+      .grid { grid-template-columns: 1fr; }
+      .footer { flex-direction: column; }
+    }
+    @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; transition-duration: .01ms !important; } }
+  </style>
+</head>
+<body>
+  <main class="shell">
+    <header class="hero">
+      <div class="eyebrow">Software engineering · Portfolio case study</div>
+      <h1>Multi-Purpose<br>Event Solution</h1>
+      <p class="subtitle">A layered .NET API for account registration and secure JWT access / refresh-token workflows, backed by SQL Server.</p>
+      <div class="chips" aria-label="Technology highlights">
+        <span class="chip">.NET 10</span><span class="chip">ASP.NET CORE</span><span class="chip">SQL SERVER</span><span class="chip">JWT + BCrypt</span>
+      </div>
+    </header>
+
+    <section class="card" aria-labelledby="case-title">
+      <p class="section-label">Explore the project</p>
+      <h2 id="case-title">A quick, interactive walkthrough</h2>
+      <p>Choose a section to explore the implemented business flows, project boundaries, API contract, and delivery status.</p>
+      <div class="tabs" role="tablist" aria-label="Portfolio case study sections">
+        <button class="tab" id="tab-overview" role="tab" aria-selected="true" aria-controls="overview" tabindex="0">Overview</button>
+        <button class="tab" id="tab-architecture" role="tab" aria-selected="false" aria-controls="architecture" tabindex="-1">Architecture</button>
+        <button class="tab" id="tab-workflows" role="tab" aria-selected="false" aria-controls="workflows" tabindex="-1">Business flows</button>
+        <button class="tab" id="tab-api" role="tab" aria-selected="false" aria-controls="api" tabindex="-1">API & stack</button>
+        <button class="tab" id="tab-delivery" role="tab" aria-selected="false" aria-controls="delivery" tabindex="-1">Quality & delivery</button>
+      </div>
+
+      <section class="panel active" id="overview" role="tabpanel" aria-labelledby="tab-overview" tabindex="0">
+        <div class="grid">
+          <article class="tile"><strong>Account registration</strong><p>Validates email and roles, rejects duplicate users, and BCrypt-hashes passwords before persistence.</p></article>
+          <article class="tile"><strong>Token authentication</strong><p>Verifies credentials and issues a signed JWT plus a cryptographically random refresh token.</p></article>
+          <article class="tile"><strong>Refresh-token rotation</strong><p>Checks the stored token pair and expiry, then replaces the previous pair for that user.</p></article>
+          <article class="tile"><strong>Observable API boundary</strong><p>Controller-based endpoints, Swagger/OpenAPI, Serilog request logging, JSON responses, and centralized exception handling.</p></article>
+        </div>
+      </section>
+
+      <section class="panel" id="architecture" role="tabpanel" aria-labelledby="tab-architecture" tabindex="0" hidden>
+        <p>Production project dependencies point inward. The API is the composition root; Domain is independent of technical frameworks.</p>
+        <div class="architecture" aria-label="API references Application and Infrastructure; both depend on Domain">
+          <article class="layer api"><span class="number">COMPOSITION ROOT</span><h3>App.API</h3><p>HTTP host, controllers and middleware. References both outer implementation projects and wires them with dependency injection.</p></article>
+          <div class="dependency-note">References inward to both projects ↓</div>
+          <article class="layer"><span class="number">APPLICATION LAYER</span><h3>App.Application</h3><p>DTOs, services, orchestration and mappings.</p><p class="dependency-note">Depends on Domain ↓</p></article>
+          <article class="layer"><span class="number">INFRASTRUCTURE ADAPTERS</span><h3>App.Infrastructure</h3><p>EF Core, SQL repositories and security services.</p><p class="dependency-note">Implements Domain contracts ↓</p></article>
+          <article class="layer domain"><span class="number">INNER CORE</span><h3>App.Domain</h3><p>Use cases, entities, roles and repository/security contracts.</p></article>
+        </div>
+        <div class="rule"><strong>Dependency rule:</strong> API → Application and Infrastructure; Application → Domain; Infrastructure → Domain. Neither inner project references the other.</div>
+        <p>SQL Server is accessed by Infrastructure via EF Core. Infrastructure implements repository and security contracts defined in Domain.</p>
+      </section>
+
+      <section class="panel" id="workflows" role="tabpanel" aria-labelledby="tab-workflows" tabindex="0" hidden>
+        <h3>Register an account</h3>
+        <ol class="steps"><li>Receive registration details at the API boundary.</li><li>Map request to the domain user; hash password with BCrypt.</li><li>Validate email and role, then check for duplicate account.</li><li>Persist the user and assigned role through EF Core.</li></ol>
+        <h3 style="margin-top:28px">Sign in and refresh</h3>
+        <ol class="steps"><li>POST credentials in JSON; never put passwords in URLs or logs.</li><li>Verify the stored BCrypt hash, then issue JWT and random refresh token.</li><li>Persist the current token pair and expiry in SQL Server.</li><li>On refresh, validate claims, pair and expiry; rotate to a new pair.</li></ol>
+      </section>
+
+      <section class="panel" id="api" role="tabpanel" aria-labelledby="tab-api" tabindex="0" hidden>
+        <div class="endpoint"><span class="method">POST</span><code>/api/User/register-user</code><p>Register a user with name, email, password, phone number and roles.</p></div>
+        <div class="endpoint"><span class="method">POST</span><code>/api/Token/generate-token</code><p>Accepts <code>GenerateTokenRequestDto</code> as JSON; returns access and refresh tokens.</p></div>
+        <div class="endpoint"><span class="method">POST</span><code>/api/Token/token-refresh</code><p>Accepts the current token pair and returns a replacement pair.</p></div>
+        <div class="grid">
+          <article class="tile"><strong>Platform & data</strong><p>.NET 10 · ASP.NET Core · EF Core · SQL Server</p></article>
+          <article class="tile"><strong>Identity & mapping</strong><p>JWT bearer · BCrypt · AutoMapper 16.3.0</p></article>
+          <article class="tile"><strong>Observability & docs</strong><p>Serilog · Swagger / OpenAPI</p></article>
+          <article class="tile"><strong>Testing & delivery</strong><p>xUnit · Moq · Bogus · Docker · GitHub Actions · Azure / Kubernetes assets</p></article>
+        </div>
+      </section>
+
+      <section class="panel" id="delivery" role="tabpanel" aria-labelledby="tab-delivery" tabindex="0" hidden>
+        <div class="grid">
+          <article class="tile"><strong>Architecture</strong><p>Separated API, Application, Domain and Infrastructure projects. API composes dependencies; inner projects depend on Domain contracts.</p></article>
+          <article class="tile"><strong>Security improvements</strong><p>Sign-in uses a POST body and the controller no longer logs credentials. AutoMapper is upgraded to patched 16.3.0.</p></article>
+          <article class="tile"><strong>Build verification</strong><p>Solution build and 19 automated tests passed after the latest code changes.</p></article>
+          <article class="tile"><strong>Honest delivery status</strong><p>CI builds/tests/analyzes. CD is gated, but image publishing, pod secrets and database migrations still need implementation.</p></article>
+        </div>
+        <p style="margin-top:22px"><span class="status">Implemented · Authentication API</span> <span class="status roadmap">Roadmap · Production deployment</span></p>
+        <p>Catalog/cart/order/payment EF entities and the Poetry controller are present as scaffolding; corresponding complete API workflows are not currently implemented.</p>
+      </section>
+    </section>
+
+    <footer class="footer"><span>Pauanesh Kumar · Senior .NET Architect and Technical Lead</span><span>github.com/Pauanesh-Kumar/MultiPurposeEventSolution</span></footer>
+  </main>
+  <script>
+    (() => {
+      const tabs = [...document.querySelectorAll('[role="tab"]')];
+      const panels = [...document.querySelectorAll('[role="tabpanel"]')];
+      function activate(tab, moveFocus = false) {
+        tabs.forEach(item => {
+          const selected = item === tab;
+          item.setAttribute('aria-selected', String(selected));
+          item.tabIndex = selected ? 0 : -1;
+        });
+        panels.forEach(panel => {
+          const active = panel.id === tab.getAttribute('aria-controls');
+          panel.hidden = !active;
+          panel.classList.toggle('active', active);
+        });
+        if (moveFocus) tab.focus();
+      }
+      tabs.forEach((tab, index) => {
+        tab.addEventListener('click', () => activate(tab));
+        tab.addEventListener('keydown', event => {
+          let next = index;
+          if (event.key === 'ArrowRight') next = (index + 1) % tabs.length;
+          else if (event.key === 'ArrowLeft') next = (index - 1 + tabs.length) % tabs.length;
+          else if (event.key === 'Home') next = 0;
+          else if (event.key === 'End') next = tabs.length - 1;
+          else return;
+          event.preventDefault();
+          activate(tabs[next], true);
+        });
+      });
+    })();
+  </script>
+</body>
+</html>
