@@ -2,6 +2,8 @@
 
 A layered ASP.NET Core Web API for user registration and JWT (JSON Web Token) authentication with refresh tokens, built on .NET 10 and SQL Server.
 
+**Portfolio image:** [Open or download the project overview PNG](docs/freelancer-portfolio.png).
+
 **Status:** The authentication API is implemented and runnable. Additional domain entities and the Azure deployment automation are present but still in progress (see [Known limitations and roadmap](#known-limitations-and-roadmap)).
 
 ## Table of contents
@@ -61,6 +63,8 @@ flowchart LR
 - **App.Application** orchestrates use cases with services, DTOs (Data Transfer Objects), and mappings.
 - **App.Domain** holds models, contracts, roles, and use cases.
 - **App.Infrastructure** implements data access (EF Core) and security (BCrypt, JWT).
+
+Project dependencies point inward: Application depends on Domain, and Infrastructure implements Domain contracts. The API is the composition root and references both Application and Infrastructure to wire implementations into the dependency-injection container. Domain has no project dependencies.
 
 For the full project diagram, request sequences, and deployment flow, see [docs/architecture.md](docs/architecture.md).
 

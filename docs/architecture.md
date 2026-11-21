@@ -1,6 +1,6 @@
 # Architecture and workflows
 
-This document describes the projects and automation currently present in the repository. Solid arrows in the first diagram show project references declared by the solution; they are not an idealized clean-architecture dependency direction.
+This document describes the project dependencies and automation in the repository. Project-reference arrows point from an outer project toward the inner project it uses, following the Clean Architecture dependency rule: source dependencies point inward.
 
 ## Solution/project diagram
 
@@ -27,7 +27,7 @@ flowchart LR
 	TESTS -. references .-> INFRA
 ```
 
-`App.Application` currently references `App.Infrastructure` directly in its project file, in addition to referencing `App.Domain`. This is reflected above because it is the actual dependency graph.
+`App.API` is the composition root: it references both `App.Application` and `App.Infrastructure`, then registers each layer's services. `App.Application` and `App.Infrastructure` both depend inward on `App.Domain`; the application layer does not reference infrastructure.
 
 ## Runtime request workflows
 
