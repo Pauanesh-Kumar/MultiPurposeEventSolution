@@ -31,6 +31,8 @@ public partial class ApplicationDBContext : DbContext
 
     public virtual DbSet<PaymentDetail> PaymentDetails { get; set; }
 
+    public virtual DbSet<Creativity> Creativities { get; set; }
+
     public virtual DbSet<Role> Roles { get; set; }
 
     public virtual DbSet<User> Users { get; set; }
@@ -127,6 +129,24 @@ public partial class ApplicationDBContext : DbContext
                 .HasConstraintName("FK_PaymentDetails_Carts");
 
             entity.HasOne(d => d.User).WithMany(p => p.PaymentDetails).HasForeignKey(d => d.UserId);
+        });
+
+        modelBuilder.Entity<Creativity>(entity =>
+        {
+            entity.ToTable("Creativities");
+            entity.HasKey(item => item.Id);
+            entity.Property(item => item.Type).HasMaxLength(50).IsRequired();
+            entity.Property(item => item.Title).HasMaxLength(200).IsRequired();
+            entity.Property(item => item.Content).HasMaxLength(20000).IsRequired();
+            entity.Property(item => item.Category).HasMaxLength(100);
+            entity.Property(item => item.Tags).HasMaxLength(1000);
+            entity.Property(item => item.Dedication).HasMaxLength(500);
+            entity.Property(item => item.Mood).HasMaxLength(100);
+            entity.Property(item => item.MediaUrl).HasMaxLength(2048);
+            entity.HasIndex(item => new { item.AuthorId, item.Type, item.CreatedAt });
+            entity.HasOne(item => item.Author).WithMany()
+                .HasForeignKey(item => item.AuthorId)
+                .OnDelete(DeleteBehavior.Restrict);
         });
 
         modelBuilder.Entity<Role>(entity =>

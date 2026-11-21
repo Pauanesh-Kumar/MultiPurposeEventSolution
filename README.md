@@ -1,10 +1,10 @@
 # Multi-Purpose Event Solution
 
-A layered ASP.NET Core Web API for user registration and JWT (JSON Web Token) authentication with refresh tokens, built on .NET 10 and SQL Server.
+A layered ASP.NET Core Web API for user registration, JWT (JSON Web Token) authentication, and author-owned creative work, built on .NET 10 and SQL Server.
 
 **Freelancer portfolio:** [Project overview PNG](docs/freelancer-portfolio.png) · [Animated portfolio GIF](docs/freelancer-portfolio.gif) · [Interactive case study](docs/freelancer-portfolio.html).
 
-**Status:** The authentication API is implemented and runnable. Additional domain entities and the Azure deployment automation are present but still in progress (see [Known limitations and roadmap](#known-limitations-and-roadmap)).
+**Status:** User authentication and type-aware Creativity create/read/update/delete workflows are implemented in the API and SQL persistence. Commerce workflows and production-ready Azure deployment remain incomplete. The Angular frontend is maintained separately at [Pauanesh-Kumar/Pauanesh-Kumar-MultiPurposeEvent-UI](https://github.com/Pauanesh-Kumar/Pauanesh-Kumar-MultiPurposeEvent-UI); `App.Presentation` is excluded from backend repository clones.
 
 ## Table of contents
 
@@ -26,9 +26,7 @@ A layered ASP.NET Core Web API for user registration and JWT (JSON Web Token) au
 
 A client can register an account, sign in with an email and password to receive an access and refresh token pair, and exchange a valid pair for a replacement. Registration validates the email and the requested roles, rejects a duplicate email, and hashes the password with BCrypt before it is stored. Sign-in verifies that hash, issues a signed JWT access token and a random refresh token, and saves the pair on the server so every refresh attempt can be checked against stored state.
 
-The solution separates HTTP handling, application orchestration, business rules, and technical details into four projects, so each concern can be changed and tested on its own.
-
-> **Current scope:** The runnable product is the .NET API. The root `package.json` lists Angular packages, but no Angular workspace or frontend source is checked in.
+The solution separates HTTP handling, application orchestration, business rules, and technical details into four .NET projects. Authors can create and manage creative work of different types—such as poetry, stories, songs, visual art, and photography—with ownership and visibility enforced by domain use cases.
 
 ## Features
 
@@ -38,13 +36,14 @@ The solution separates HTTP handling, application orchestration, business rules,
 - JWT access token issuing after credential verification
 - Refresh-token flow that validates the stored token pair and replaces it with a new one
 - Common JSON response wrapping and centralized exception handling
+- Type-aware creativity creation, author-owned updates/deletes, and public/private/draft visibility
+- Creativity types including poetry, stories, songs, visual art, photography, and other; author foreign key and SQL schema upgrade script
 - Swagger / OpenAPI documentation and Serilog request logging
-- xUnit test project for infrastructure-related behavior
+- xUnit tests for creativity visibility, type filtering, validation, ownership, and CRUD use cases
 
 **Present but not yet exposed or complete**
 
 - EF Core entities for catalog, cart, order, and payment (no API workflows yet)
-- `PoetryController` and `IPoetryService` (no implementation or DI registration)
 - Azure delivery assets: .NET 10 Docker image, SQL Bicep template, Kubernetes manifests, CI workflow, and a gated CD workflow (deployment prerequisites remain; see roadmap)
 
 ## Architecture at a glance
@@ -87,7 +86,7 @@ MultiPurposeEventSolution/
 ├── App.Application/              DTOs, service interfaces, services, mappings
 ├── App.Domain/                   Domain models, contracts, roles, use cases
 ├── App.Infrastructure/           EF Core, SQL mappings, repositories, security services
-├── App.Infrastructure.Tests/     xUnit tests for infrastructure-related behavior
+├── App.Infrastructure.Tests/     xUnit tests for API, repository, and domain use cases
 ├── docs/architecture.md          Final architecture, workflows, security and deployment notes
 ├── docs/freelancer-portfolio.png Static portfolio cover
 ├── docs/freelancer-portfolio.gif Animated portfolio walkthrough
@@ -132,7 +131,14 @@ cd ..
 
 ### 3. Prepare the database
 
-The repository currently contains the EF Core model but no checked-in EF Core migrations. Create/provision a SQL Server database whose schema matches `ApplicationDBContext` before using database-backed endpoints. The `dotnet ef database update` command cannot initialize this repository's schema until migrations are added.
+Provision the existing application schema (including `dbo.Users`, roles, and token tables) before using database-backed API features. The repository has no baseline EF Core migrations for that legacy schema. To add type-aware Creativity storage to an existing application database, run the idempotent SQL Server upgrade script from the repository root:
+
+
+```powershell
+sqlcmd -S <server> -d <database> -E -b -i .\App.Infrastructure\Data\Sql\20261121_CreateCreativities.sql
+```
+
+Use your approved SQL authentication method instead of `-E` when required. The script creates `dbo.Creativities` with a `Type` column and author/type/date index. If the earlier Poetry table exists, it renames it and assigns existing entries the `Poetry` type. If both tables exist, it stops for manual resolution. It does not bootstrap the rest of the application schema. The upgrade has not been integration-tested against a live SQL Server; back up the database and validate the script on an isolated copy before applying it.
 
 ### 4. Build and run
 
@@ -142,7 +148,7 @@ dotnet build .\MultiPurposeEventSolution.slnx --configuration Release
 dotnet run --project .\App.API\App.API.csproj
 ```
 
-Open `/swagger` on the address the host prints to explore the API. `App.API/App.API.csproj` is the runnable web host; the root `Program.cs` is not part of the solution.
+Open `/swagger` on the address the host prints to explore the API. `App.API/App.API.csproj` is the web host; the root `Program.cs` is not part of the solution.
 
 ## Configuration
 
@@ -164,6 +170,11 @@ In hosted environments, set these as environment variables or protected secrets.
 | `POST /api/User/register-user` | Registers a user | Body: `RegisterUserDto` (name, email, password, phone number, role list) |
 | `POST /api/Token/generate-token` | Verifies credentials and returns an access and refresh token pair | JSON body: `GenerateTokenRequestDto` (`email`, `password`) |
 | `POST /api/Token/token-refresh` | Validates a token pair and returns a replacement | Body: `RefreshTokenRequestDto` (access token, refresh token) |
+| `GET /api/Creativity/author/{authorId}?type=Story` | Lists an author's work, optionally filtered by type | Optional bearer token |
+| `GET /api/Creativity/{id}` | Reads public work or the authenticated author's own work | Optional bearer token |
+| `POST /api/Creativity` | Creates creative work for the authenticated user | Bearer token and JSON including type |
+| `PUT /api/Creativity/{id}` | Updates work owned by the authenticated user | Bearer token and JSON including type |
+| `DELETE /api/Creativity/{id}` | Deletes work owned by the authenticated user | Bearer token |
 
 Sign-in now requires a POST with a JSON body; existing GET/query-string clients must be updated. Send credentials only over HTTPS. For example:
 
@@ -174,7 +185,22 @@ Sign-in now requires a POST with a JSON body; existing GET/query-string clients 
 }
 ```
 
-The exact request and response schemas are available in Swagger. The `PoetryController` routes are present in code but are not a working feature (see the roadmap).
+The request and response schemas are available in Swagger. Every create and update request must include a `type`: `Poetry`, `Story`, `Song`, `VisualArt`, `Photography`, or `Other`. Updates must also explicitly include `status` (`Public`, `Private`, or `Draft`) so an omitted value cannot publish private work. The database stores type separately from status. Other users see only public items; updates and deletes are author-only, and inaccessible IDs return 404. `mediaUrl` stores an optional link; file uploads are not implemented. Existing clients must replace `/api/Poetry` with `/api/Creativity` and send `type` and, for updates, `status`.
+
+For example, send this JSON to `POST /api/Creativity` with an authenticated bearer token. A `PUT /api/Creativity/{id}` uses the same fields and requires the explicit status shown here:
+
+```json
+{
+  "type": "Story",
+  "title": "A new beginning",
+  "content": "A short creative work.",
+  "category": "Fiction",
+  "mediaUrl": "https://example.com/artwork.jpg",
+  "status": "Draft"
+}
+```
+
+The API assigns the author and timestamps; do not send them as client-controlled values. `category`, `tags`, `dedication`, `mood`, and `mediaUrl` are optional. A create request without status defaults to `Public`; send `Draft` or `Private` explicitly when appropriate. Author lists are ordered by creation time, newest first. JSON responses use the common `Success`, `Data`, and `Message` envelope; successful deletion returns HTTP 204 with no body. See [the architecture reference](docs/architecture.md#creativity-authoring-and-visibility) for the full flow.
 
 ## Authentication flow
 
@@ -190,7 +216,7 @@ Protected requests are authenticated by the JWT bearer middleware. Registration 
 dotnet test .\App.Infrastructure.Tests\App.Infrastructure.Tests.csproj --configuration Release
 ```
 
-The tests use xUnit, Moq, and Bogus to check repository-facing behavior and token-expiry mapping. They do not run integration tests against a live SQL Server or end-to-end HTTP tests against the API.
+The tests use xUnit, Moq, and Bogus. Creativity use-case tests verify type filtering, visibility rules, owner restrictions, server-controlled timestamps, and invalid types. The suite does not run integration tests against a live SQL Server or end-to-end HTTP tests against the API.
 
 ## CI/CD and deployment
 
@@ -211,10 +237,8 @@ These files describe the intended Azure deployment, which is not yet turnkey. Th
 | --- | --- | --- |
 | Medium | CI does not build or push the container image referenced by CD | Add an ACR image-publishing job and align its tag with the CD workflow |
 | Medium | Kubernetes pods do not receive the SQL connection string or JWT settings | Supply runtime values through Kubernetes Secrets or an approved secret store |
-| Medium | No EF Core migrations are checked in, but CD attempts to run `dotnet ef database update` without the required project/startup options | Add and verify migrations, then configure a tested schema deployment step |
+| Medium | No baseline EF Core migrations exist for the legacy application schema; the Creativity SQL script only upgrades the creative-work table | Establish a baseline migration strategy and configure tested schema deployment before enabling CD |
 | Medium | `ENABLE_AZURE_DEPLOYMENT` must remain disabled until all deployment prerequisites are fixed | Enable the repository variable only after reviewing the deployment workflow end-to-end |
-| Low | `PoetryController` has no registered implementation | Implement the service or remove the routes |
-| Low | The root `package.json` lists Angular packages with no frontend | Remove it or add the Angular workspace |
 | Low | No integration or end-to-end tests | Add tests against a real SQL Server and the HTTP API |
 
 ## Author

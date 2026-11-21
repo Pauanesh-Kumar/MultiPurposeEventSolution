@@ -147,6 +147,7 @@
         <div class="endpoint"><span class="method">POST</span><code>/api/User/register-user</code><p>Register a user with name, email, password, phone number and roles.</p></div>
         <div class="endpoint"><span class="method">POST</span><code>/api/Token/generate-token</code><p>Accepts <code>GenerateTokenRequestDto</code> as JSON; returns access and refresh tokens.</p></div>
         <div class="endpoint"><span class="method">POST</span><code>/api/Token/token-refresh</code><p>Accepts the current token pair and returns a replacement pair.</p></div>
+        <div class="endpoint"><span class="method">CRUD</span><code>/api/Creativity</code><p>Authors manage typed creative work; visibility and ownership are enforced by the API.</p></div>
         <div class="grid">
           <article class="tile"><strong>Platform & data</strong><p>.NET 10 · ASP.NET Core · EF Core · SQL Server</p></article>
           <article class="tile"><strong>Identity & mapping</strong><p>JWT bearer · BCrypt · AutoMapper 16.3.0</p></article>
@@ -158,12 +159,12 @@
       <section class="panel" id="delivery" role="tabpanel" aria-labelledby="tab-delivery" tabindex="0" hidden>
         <div class="grid">
           <article class="tile"><strong>Architecture</strong><p>Separated API, Application, Domain and Infrastructure projects. API composes dependencies; inner projects depend on Domain contracts.</p></article>
-          <article class="tile"><strong>Security improvements</strong><p>Sign-in uses a POST body and the controller no longer logs credentials. AutoMapper is upgraded to patched 16.3.0.</p></article>
-          <article class="tile"><strong>Build verification</strong><p>Solution build and 19 automated tests passed after the latest code changes.</p></article>
+          <article class="tile"><strong>Security and Creativity</strong><p>Sign-in uses a POST body; Creativity writes use the validated user's identity and restrict private work to its author.</p></article>
+          <article class="tile"><strong>Build verification</strong><p>Automated tests verify API contracts, creativity types, and owner-aware use cases.</p></article>
           <article class="tile"><strong>Honest delivery status</strong><p>CI builds/tests/analyzes. CD is gated, but image publishing, pod secrets and database migrations still need implementation.</p></article>
         </div>
-        <p style="margin-top:22px"><span class="status">Implemented · Authentication API</span> <span class="status roadmap">Roadmap · Production deployment</span></p>
-        <p>Catalog/cart/order/payment EF entities and the Poetry controller are present as scaffolding; corresponding complete API workflows are not currently implemented.</p>
+        <p style="margin-top:22px"><span class="status">Implemented · Authentication and Creativity</span> <span class="status roadmap">Roadmap · Production deployment</span></p>
+        <p>Type-aware Creativity CRUD is wired through the API, domain ownership rules, and SQL persistence. The <a href="https://github.com/Pauanesh-Kumar/Pauanesh-Kumar-MultiPurposeEvent-UI">Angular UI</a> is maintained in a separate repository. Catalog/cart/order/payment API workflows and production deployment automation remain follow-up work.</p>
       </section>
     </section>
 

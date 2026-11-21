@@ -15,6 +15,7 @@ using Serilog;
 using Serilog.Exceptions;
 using System.Configuration;
 using System.Text;
+using System.Text.Json.Serialization;
 
 
 
@@ -39,8 +40,8 @@ namespace App.API
 
             // Add services to the container.
 
-            builder.Services.AddControllers();
-            // Learn more about configuring Swagger/OpenAPI at https://aka.ms/aspnetcore/swashbuckle
+            builder.Services.AddControllers()
+                .AddJsonOptions(options => options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 
             builder.Services.AddMemoryCache();
 

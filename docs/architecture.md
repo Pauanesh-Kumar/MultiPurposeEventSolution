@@ -18,9 +18,9 @@ This is the current architecture reference for the checked-in solution. It uses 
 
 ## Scope and system context
 
-The runnable product in this solution is a .NET 10 ASP.NET Core Web API. Its implemented business scope is user registration, credential verification, JWT access-token issuing, and refresh-token exchange backed by SQL Server.
+The solution is a .NET 10 ASP.NET Core Web API. Implemented workflows include user registration, credential verification, JWT access-token issuing, refresh-token exchange, and type-aware Creativity CRUD backed by SQL Server. The [Angular UI](https://github.com/Pauanesh-Kumar/Pauanesh-Kumar-MultiPurposeEvent-UI) is maintained in a separate repository; `App.Presentation` is excluded from backend repository clones.
 
-Catalog, cart, order, and payment tables are present in the EF Core model, but corresponding API workflows are not implemented. A poetry controller/interface exists without a registered service implementation. The root `package.json` lists Angular packages, but no Angular workspace or frontend source is included.
+Catalog, cart, order, and payment tables are present in the EF Core model, but corresponding API workflows are not implemented. Creativity is implemented in the API. The database has no baseline EF migration; a scoped SQL script creates or upgrades the creative-work table in an already-provisioned application database.
 
 ```mermaid
 flowchart LR
@@ -29,7 +29,7 @@ flowchart LR
 	API[Multi-Purpose Event API<br/>ASP.NET Core / .NET 10]
 	DB[(SQL Server)]
 
-	Client -->|HTTPS + JSON| API
+	Client -->|Bearer token + JSON| API
 	Swagger -->|HTTP + JSON| API
 	API -->|EF Core| DB
 ```
@@ -65,14 +65,43 @@ The production project dependencies follow the Clean Architecture direction:
 | Project | Main responsibilities | Representative contents |
 | --- | --- | --- |
 | `App.API` | HTTP boundary and dependency composition | `Program.cs`, controllers, JWT bearer setup, Swagger, CORS, Serilog, response/error middleware |
-| `App.Application` | Use-case orchestration and transport models | `AuthService`, `UserService`, DTOs, service interfaces, AutoMapper profile and password-hash resolver |
-| `App.Domain` | Business rules and contracts | User/token models, `RoleEnum`, registration and token use cases, repository/service interfaces |
+| `App.Application` | Use-case orchestration and transport models | `AuthService`, `UserService`, `CreativityService`, DTOs, service interfaces, AutoMapper profile and password-hash resolver |
+| `App.Domain` | Business rules and contracts | User/token and Creativity models, `RoleEnum`, registration, token and Creativity use cases, repository/service interfaces |
 | `App.Infrastructure` | Technical adapters | EF Core `ApplicationDBContext`, repositories, entity mappings, BCrypt password service, JWT/token service |
 | `App.Infrastructure.Tests` | Automated checks | xUnit tests with Moq and Bogus, including controller contract checks |
 
 ## Runtime workflows
 
 The API uses controller routes under `/api/[controller]`. Sign-in credentials are sent in the request body; the GET/query-string behavior shown in the older uploaded architecture files is no longer current.
+
+### Creativity authoring and visibility
+
+```mermaid
+sequenceDiagram
+	actor Author
+	participant Client as HTTP client
+	participant API as CreativityController
+	participant App as CreativityService
+	participant UC as Domain use case
+	participant Repo as CreativityRepository
+	participant DB as SQL Server
+
+	Author->>Client: Create/edit/delete own creative work
+	Client->>API: POST/PUT/DELETE /api/Creativity (Bearer JWT)
+	API->>API: Read UserId claim from validated token
+	API->>App: Command plus trusted author ID
+	App->>UC: Execute business rule
+	UC->>Repo: Persist only when caller owns the work
+	Repo->>DB: Save work, type and timestamps
+	DB-->>Repo: Persistence result
+	Repo-->>UC: Saved work or result
+	UC-->>App: Result
+	App-->>API: Response DTO
+	API-->>Client: HTTP response
+	Client-->>Author: Display result
+```
+
+`GET /api/Creativity/author/{authorId}` supports optional `?type=Story`; `GET /api/Creativity/{id}` reads a single item. Supported types are `Poetry`, `Story`, `Song`, `VisualArt`, `Photography`, and `Other`. Anonymous users see only public work, while authors can see their private work and drafts. Writes require authentication and ownership; missing or non-owned IDs return 404. Both create and update require a type. Create defaults to public if status is omitted; updates require an explicit status to avoid accidentally publishing private work. An optional `mediaUrl` is stored as a link; no upload service is implemented. Existing `/api/Poetry` clients must switch to `/api/Creativity`.
 
 ### User registration
 
@@ -159,11 +188,11 @@ The request body is `GenerateTokenRequestDto` and requires both `Email` and `Pas
 
 ## Data architecture
 
-`ApplicationDBContext` uses EF Core and SQL Server. Authentication workflows use users, roles, and user-token records. The same EF model also contains catalog, cart, order, and payment tables, but the API does not currently expose those business workflows.
+`ApplicationDBContext` uses EF Core and SQL Server. Authentication workflows use users, roles, and user-token records. Creative work is stored in `dbo.Creativities`, with a `Type` column and an index by author, type, and creation time. The author foreign key references `dbo.Users`. Catalog, cart, order, and payment tables do not yet have API workflows.
 
 Each user has the latest access/refresh-token pair persisted in the user-token table. Signing in or refreshing replaces the previous record. The current repository stores token values directly rather than storing only a cryptographic hash of the refresh token; hashing refresh tokens at rest is a recommended hardening step.
 
-There are no EF Core migration files checked into the repository. A compatible database schema must be provisioned separately before database-backed endpoints can operate. The checked-in CD database-update command is not sufficient to initialize the schema in its current form.
+There is no baseline EF migration history for the application schema. `App.Infrastructure/Data/Sql/20261121_CreateCreativities.sql` creates the creative-work table or upgrades an existing `dbo.Poems` table with type `Poetry`, assuming `dbo.Users` already exists. It refuses to run when both tables exist; resolve that situation manually. The script has not been integration-tested against live SQL Server; back up and validate it on an isolated copy before applying it. The CD database-update command cannot initialize the full schema as written.
 
 ## Security architecture
 
@@ -173,6 +202,7 @@ There are no EF Core migration files checked into the repository. A compatible d
 | Sign-in request | `POST /api/Token/generate-token` binds `GenerateTokenRequestDto` from JSON; required properties are validated by the API controller behavior. | Send requests over HTTPS. Existing GET/query-parameter clients must be migrated. |
 | Access tokens | `TokenService` issues signed JWTs with configured issuer, audience, expiry, and user claims. The API validates incoming signed tokens with configured validation parameters. | Keep JWT signing material in a secret store/environment, not source control. |
 | Refresh tokens | Random refresh tokens are checked against the stored token pair and expiry; refresh rotates the pair. | Current stored refresh token is not hashed at rest; consider hashing and constant-time comparison. |
+| Creativity ownership | Authenticated write actions derive `AuthorId` from the validated JWT `UserId` claim; non-public reads are author-only. | Keep authorization checks in domain use cases even if the UI also hides other authors' controls. |
 | Error details | The exception middleware only includes full exception details in Development. | Do not enable Development settings in production. |
 | Cross-origin access | CORS is currently configured with AllowAnyOrigin/Method/Header. | Replace with an allowlist for deployed clients. |
 
@@ -207,12 +237,12 @@ Current deployment prerequisites:
 
 1. CI does not build or push the ACR image referenced by CD.
 2. Kubernetes pods do not receive the SQL connection string or JWT configuration. Pass required settings using Kubernetes Secrets or an approved secret store.
-3. No EF migrations are checked in, and the CD `dotnet ef database update` command has no explicit project/startup-project arguments. Add migrations and a tested schema deployment step.
+3. No baseline EF migrations exist for the legacy schema. The Creativity SQL script only upgrades the creative-work table; establish a full schema migration strategy before using CD database updates.
 4. Configure Azure, SQL, AKS, SonarQube, and JWT values as protected repository/environment secrets. Never write secrets to source files or workflow logs.
 
 ## Testing strategy
 
-`App.Infrastructure.Tests` is an xUnit project using Moq and Bogus. Existing tests cover repository-facing behavior, token-expiry mapping, and controller contract checks for POST-body sign-in, required credentials, forwarding behavior, and absence of credential logging. The suite does not currently run integration tests against a live SQL Server or end-to-end HTTP tests across registration and token workflows.
+`App.Infrastructure.Tests` is an xUnit project using Moq and Bogus. Tests cover repository-facing behavior, token-expiry mapping, controller contract checks for POST-body sign-in, and Creativity type filtering, visibility, ownership, validation, and timestamps. The suite does not currently run integration tests against a live SQL Server or end-to-end HTTP tests.
 
 ## Design decisions and trade-offs
 
@@ -232,7 +262,7 @@ Current deployment prerequisites:
 3. Add EF migrations and configure a tested database deployment command before enabling CD.
 4. Keep `ENABLE_AZURE_DEPLOYMENT` disabled until deployment prerequisites work end-to-end.
 5. Narrow the permissive CORS policy, hash refresh tokens at rest, and add integration/end-to-end tests before production use.
-6. Poetry routes, commerce workflows, and an Angular frontend are not implemented as complete features.
+6. Catalog, cart, order, and payment API workflows are not implemented; type-aware Creativity is implemented in the API.
 
 ## Glossary
 

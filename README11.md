@@ -1,10 +1,8 @@
 # Multi-Purpose Event Solution
 
-This repository is a layered ASP.NET Core Web API built around user accounts and token-based authentication. The implemented API supports account registration, issuing JWT access tokens, and refreshing tokens. SQL Server stores user and token records; BCrypt hashes passwords before they are persisted.
+This repository is a layered ASP.NET Core Web API built around user accounts, token-based authentication, and user-authored creative work. SQL Server stores user, token, and typed creativity records; BCrypt hashes passwords before they are persisted.
 
-The repository also contains the beginnings of other features and deployment infrastructure. This guide distinguishes what is wired and usable from what is currently scaffolding, so readers can understand both the system and its present boundaries.
-
-> **Current scope:** The runnable product in this solution is the .NET API. Although the root `package.json` lists Angular packages, there is no Angular workspace or frontend source code checked in.
+Account registration, token issuance and refresh, and Creativity CRUD workflows are implemented. Catalog, cart, order, and payment tables are present but do not yet have API workflows. Azure deployment assets are included but are not production-ready. The Angular UI is a [separate repository](https://github.com/Pauanesh-Kumar/Pauanesh-Kumar-MultiPurposeEvent-UI); `App.Presentation` is excluded from backend repository clones.
 
 ## What the application does
 
@@ -20,7 +18,7 @@ MultiPurposeEventSolution/
 ├── App.Application/                 DTOs, service interfaces, services, mappings
 ├── App.Domain/                      Domain models, contracts, roles, use cases
 ├── App.Infrastructure/              EF Core, SQL mappings, repositories, security
-├── App.Infrastructure.Tests/        xUnit tests for infrastructure-related behavior
+├── App.Infrastructure.Tests/        xUnit tests for API, repository, and domain use cases
 ├── docs/architecture.md             Project, request-flow, and deployment diagrams
 ├── infra/azure-sql.bicep            Azure SQL server/database template
 ├── k8s/                             Kubernetes Deployment and Service manifests
@@ -33,13 +31,14 @@ MultiPurposeEventSolution/
 
 **`App.API` — the web boundary.** `Program.cs` configures the web host, dependency injection, JWT bearer authentication, CORS, Swagger, and Serilog request logging. Controllers translate HTTP requests into application-service calls. `CommonResponseMiddleware` wraps JSON responses in the common response shape, while exception middleware maps known errors and unexpected exceptions to JSON error responses.
 
-**`App.Application` — use-case orchestration.** This project contains request and response DTOs, service interfaces, and services such as `UserService` and `AuthService`. Services coordinate the use cases and map between API-facing data and domain models. The registration mapping uses `PasswordHashResolver` to hash the incoming password through the domain password-service contract.
+**`App.Application` — use-case orchestration.** This project contains request and response DTOs, service interfaces, and services such as `UserService`, `AuthService`, and `CreativityService`. Services coordinate the use cases and map between API-facing data and domain models. The registration mapping uses `PasswordHashResolver` to hash the incoming password through the domain password-service contract.
 
 **`App.Domain` — business rules and contracts.** This project defines user and token domain models, user roles, repository/service abstractions, and use cases for registration, looking up users, generating tokens, and refreshing them. The use cases depend on abstractions rather than directly opening database connections or implementing cryptography.
 
 **`App.Infrastructure` — external technology.** This project implements the repository and security contracts. `ApplicationDBContext` maps the relational model with EF Core; repositories read and write users and user tokens; `PasswordService` uses BCrypt; and `TokenService` generates and validates JWTs and creates random refresh tokens. The EF model also includes catalog, cart, order, and payment tables, though corresponding application workflows are not currently exposed by this API.
 
-**`App.Infrastructure.Tests` — automated checks.** The xUnit project uses Moq and Bogus for repository-oriented tests and checks token-expiry mapping. These tests are not end-to-end tests against a live API or SQL Server.
+**`App.Infrastructure.Tests` — automated checks.** The xUnit project uses Moq and Bogus for repository-oriented tests, token-expiry mapping, and Creativity type and visibility/ownership rules. These tests are not end-to-end tests against a live API or SQL Server.
+
 
 ### Important architectural note
 
@@ -48,6 +47,15 @@ MultiPurposeEventSolution/
 For visual diagrams of project references, request sequences, and deployment, see [Architecture and workflows](docs/architecture.md).
 
 ## Business flows
+
+### Creativity authoring and visibility
+
+1. The signed-in author submits the type, title, content, metadata, and status to `POST /api/Creativity`.
+2. The API reads the author ID from the validated JWT `UserId` claim. The client cannot choose an author ID or creation timestamp.
+3. The application service invokes the domain use case, which validates fields and sets server timestamps before the repository saves the work.
+4. Public reads return public work; authors can also see their own private work and drafts. Updates and deletes require ownership. Updates must explicitly include a status so private work is not accidentally published.
+
+Supported types are `Poetry`, `Story`, `Song`, `VisualArt`, `Photography`, and `Other`; type is independent of `Public`, `Private`, or `Draft` status. Both create and update require a type; create defaults to public if status is omitted. `mediaUrl` is an optional link, not an upload. Existing Poetry API clients must migrate to `/api/Creativity` and send the type and, for updates, status. See the [API example](README.md#api-reference).
 
 ### 1. Registering a user
 
@@ -83,8 +91,11 @@ The JWT bearer middleware validates access tokens on protected requests. The tok
 | `POST /api/User/register-user` | Registers a user. The request body is `RegisterUserDto`. |
 | `POST /api/Token/generate-token` | Verifies credentials supplied in a `GenerateTokenRequestDto` JSON body and returns access and refresh tokens. |
 | `POST /api/Token/token-refresh` | Validates and replaces an access/refresh-token pair. Request body: `RefreshTokenRequestDto`. |
-
-`PoetryController` is also present, with poem read/create/update/delete routes, and `IPoetryService` describes the expected operations. However, the repository does not contain a poetry-service implementation or register one in dependency injection. Those routes are not a completed, wired feature and should not be presented as working functionality.
+| `GET /api/Creativity/author/{authorId}?type=Story` | Reads an author's work with optional type filtering. |
+| `GET /api/Creativity/{id}` | Reads public work or the authenticated author's own work. |
+| `POST /api/Creativity` | Creates typed work for the authenticated user. |
+| `PUT /api/Creativity/{id}` | Updates work owned by the authenticated user. |
+| `DELETE /api/Creativity/{id}` | Deletes work owned by the authenticated user. |
 
 > **Credential handling:** Sign-in requires a POST JSON body. Existing GET/query-string clients must be updated, and clients should send credentials only over HTTPS.
 
@@ -120,7 +131,7 @@ dotnet build .\MultiPurposeEventSolution.slnx --configuration Release
 dotnet run --project .\App.API\App.API.csproj
 ```
 
-When the host starts, use the local address it prints and open `/swagger` to explore the API. The repository has an EF Core model but no checked-in migrations; create/provision a compatible database schema before using database-backed calls.
+When the host starts, open `/swagger` to explore the API. Provision the existing application schema first. The script `App.Infrastructure/Data/Sql/20261121_CreateCreativities.sql` creates the creativity table or upgrades an existing Poetry table, retaining its data as type `Poetry`. It stops when both tables already exist and does not initialize the legacy application schema. The script has not been tested against live SQL Server; back up and validate on an isolated copy before applying it.
 
 ## Run tests
 
@@ -130,7 +141,7 @@ Run the current test project with:
 dotnet test .\App.Infrastructure.Tests\App.Infrastructure.Tests.csproj --configuration Release
 ```
 
-The test project covers repository-facing behavior and token mapping. It does not currently run integration tests against a live SQL Server or end-to-end HTTP tests against the API.
+The test project covers repository-facing behavior, token mapping, and Creativity type, visibility and ownership. It does not currently run integration tests against a live SQL Server or end-to-end HTTP tests against the API.
 
 ## CI and deployment
 
