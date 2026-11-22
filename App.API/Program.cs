@@ -45,12 +45,23 @@ namespace App.API
 
             builder.Services.AddMemoryCache();
 
-            builder.Services.AddCors(options => 
-            { 
-                options.AddPolicy("AllowAll", builder => 
-                { 
-                    builder.AllowAnyOrigin().AllowAnyMethod().AllowAnyHeader(); 
-                }); 
+            // Only the one Angular UI origin may call the API from a browser (fail closed when unset).
+            // Override per environment with Cors__FrontendOrigin.
+            var frontendOrigin = builder.Configuration["Cors:FrontendOrigin"]?.Trim().TrimEnd('/');
+            if (frontendOrigin == "*") frontendOrigin = null;
+
+            builder.Services.AddCors(options =>
+            {
+                options.AddPolicy("FrontendOnly", policy =>
+                {
+                    if (!string.IsNullOrEmpty(frontendOrigin))
+                    {
+                        // Exactly the verbs and headers the Angular services use; no credentials/cookies.
+                        policy.WithOrigins(frontendOrigin)
+                              .WithMethods("GET", "POST", "PUT", "DELETE")
+                              .WithHeaders("Authorization", "Content-Type");
+                    }
+                });
             });
 
             builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
@@ -106,7 +117,20 @@ namespace App.API
             app.UseSerilogRequestLogging();
             app.UseHttpsRedirection();
             app.UseRouting();
-            app.UseCors("AllowAll");
+            // Reject browser requests from any other site; same-origin requests (e.g. Swagger UI) and non-browser clients send no foreign Origin.
+            app.Use(async (context, next) =>
+            {
+                var origin = context.Request.Headers.Origin.ToString();
+                if (!string.IsNullOrEmpty(origin)
+                    && !string.Equals(origin.TrimEnd('/'), frontendOrigin, StringComparison.OrdinalIgnoreCase)
+                    && !string.Equals(origin, $"{context.Request.Scheme}://{context.Request.Host}", StringComparison.OrdinalIgnoreCase))
+                {
+                    context.Response.StatusCode = StatusCodes.Status403Forbidden;
+                    return;
+                }
+                await next();
+            });
+            app.UseCors("FrontendOnly");
             app.UseAuthentication();
 
             app.UseAuthorization();

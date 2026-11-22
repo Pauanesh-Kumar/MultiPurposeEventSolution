@@ -8,7 +8,7 @@ using Microsoft.Extensions.Logging;
 
 namespace App.API.Controllers
 {
-    [EnableCors("AllowAll")]
+    [EnableCors("FrontendOnly")]
     [Route("api/[controller]")]
     [ApiController]
     public class TokenController : ControllerBase

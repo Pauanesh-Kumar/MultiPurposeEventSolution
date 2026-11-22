@@ -160,6 +160,7 @@ Open `/swagger` on the address the host prints to explore the API. `App.API/App.
 | `Jwt__Audience` | Audience written to and expected in access tokens |
 | `Jwt__TokenExpiryInMinutes` | Lifetime of an access token, in minutes |
 | `Jwt__RefreshTokenExpiryInDays` | Lifetime of a refresh token, in days |
+| `Cors__FrontendOrigin` | The single Angular UI origin allowed to call the API from a browser (for example `https://ui.example.com`, no trailing slash). Empty or `*` blocks all cross-origin calls. Development uses `http://localhost:4200`. |
 
 In hosted environments, set these as environment variables or protected secrets. Never commit credentials or signing keys.
 

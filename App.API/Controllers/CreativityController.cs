@@ -9,7 +9,7 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace App.API.Controllers;
 
-[EnableCors("AllowAll")]
+[EnableCors("FrontendOnly")]
 [Route("api/[controller]")]
 [ApiController]
 public sealed class CreativityController(ICreativityService creativityService) : ControllerBase

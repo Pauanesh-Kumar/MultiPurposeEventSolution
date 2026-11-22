@@ -23,3 +23,5 @@ spec:
         env:
         - name: ASPNETCORE_ENVIRONMENT
           value: "Production"
+        - name: Cors__FrontendOrigin
+          value: "https://REPLACE_WITH_UI_ORIGIN"

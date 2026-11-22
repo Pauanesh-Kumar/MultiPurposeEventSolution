@@ -184,7 +184,7 @@ The request body is `GenerateTokenRequestDto` and requires both `Email` and `Pas
 - **Responses:** `CommonResponseMiddleware` wraps JSON responses in the common response DTO. Exception middleware maps known exceptions and unexpected failures to JSON error responses.
 - **Logging:** Serilog request logging is enabled by the API host. The token controller no longer logs credentials.
 - **API description:** Swagger/OpenAPI is registered by the API host and exposed at `/swagger`.
-- **CORS:** the API currently allows any origin, method, and header. Replace this broad policy with an origin allowlist before production use.
+- **CORS:** the `FrontendOnly` policy allows only the single origin in `Cors:FrontendOrigin`, the methods GET/POST/PUT/DELETE, and the `Authorization` and `Content-Type` headers, without credentials. A middleware also returns 403 for browser requests carrying a different `Origin` (same-origin Swagger and requests without an `Origin` header pass). CORS is a browser control; JWT authorization remains the real access protection.
 
 ## Data architecture
 
@@ -204,7 +204,7 @@ There is no baseline EF migration history for the application schema. `App.Infra
 | Refresh tokens | Random refresh tokens are checked against the stored token pair and expiry; refresh rotates the pair. | Current stored refresh token is not hashed at rest; consider hashing and constant-time comparison. |
 | Creativity ownership | Authenticated write actions derive `AuthorId` from the validated JWT `UserId` claim; non-public reads are author-only. | Keep authorization checks in domain use cases even if the UI also hides other authors' controls. |
 | Error details | The exception middleware only includes full exception details in Development. | Do not enable Development settings in production. |
-| Cross-origin access | CORS is currently configured with AllowAnyOrigin/Method/Header. | Replace with an allowlist for deployed clients. |
+| Cross-origin access | CORS is restricted to one configured Angular origin, specific methods and headers. | Set `Cors__FrontendOrigin` for each deployed environment. |
 
 ## Deployment architecture
 
@@ -261,7 +261,7 @@ Current deployment prerequisites:
 2. Provide SQL/JWT runtime configuration to Kubernetes pods through protected secrets.
 3. Add EF migrations and configure a tested database deployment command before enabling CD.
 4. Keep `ENABLE_AZURE_DEPLOYMENT` disabled until deployment prerequisites work end-to-end.
-5. Narrow the permissive CORS policy, hash refresh tokens at rest, and add integration/end-to-end tests before production use.
+5. Set `Cors__FrontendOrigin` to the deployed UI origin, hash refresh tokens at rest, and add integration/end-to-end tests before production use.
 6. Catalog, cart, order, and payment API workflows are not implemented; type-aware Creativity is implemented in the API.
 
 ## Glossary

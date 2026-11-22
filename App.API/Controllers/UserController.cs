@@ -6,7 +6,7 @@ using Microsoft.AspNetCore.Cors;
 
 namespace App.API.Controllers
 {
-    [EnableCors("AllowAll")]
+    [EnableCors("FrontendOnly")]
     [Route("api/[controller]")]
     [ApiController]
     public class UserController : ControllerBase
