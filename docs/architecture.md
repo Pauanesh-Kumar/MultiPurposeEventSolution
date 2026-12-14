@@ -72,6 +72,10 @@ The production project dependencies follow the Clean Architecture direction:
 
 ## Runtime workflows
 
+Creativity attachments are stored in SQL Server's `CreativityMedia` table, one per creation, after applying `20261214_CreateCreativityMedia.sql`. Authenticated owners can upload, replace and remove files; content reads recheck current publication status and ownership. Only selected image, video and document types are accepted, with signature and size checks. The binary endpoint bypasses the JSON response envelope and supports HTTP ranges. Documents download, and private UI media is fetched with authorization. File validation is not malware scanning; production deployments need additional scanning and quotas.
+
+The API-hosted poetry recommendation worker checks the latest 1,000 public poems at startup and every minute. It fits an ML.NET text feature model only when the corpus changes and atomically swaps in-memory vectors. Requests fetch current public candidates and browser reactions from SQL Server, score unseen poems against positive reactions, and label cold-start results as recent. No private content enters training. The browser identifier is not a user account, and the in-memory model is rebuilt per API instance after restart.
+
 The API uses controller routes under `/api/[controller]`. Sign-in credentials are sent in the request body; the GET/query-string behavior shown in the older uploaded architecture files is no longer current.
 
 ### Creativity authoring and visibility

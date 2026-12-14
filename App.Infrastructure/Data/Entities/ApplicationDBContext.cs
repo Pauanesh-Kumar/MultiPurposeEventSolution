@@ -39,8 +39,12 @@ public partial class ApplicationDBContext : DbContext
 
     public virtual DbSet<UserToken> UserTokens { get; set; }
 
+    public virtual DbSet<DirectMessage> DirectMessages { get; set; }
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        modelBuilder.ApplyConfiguration(new DirectMessageConfiguration());
+        modelBuilder.ApplyConfiguration(new CreativityMediaConfiguration());
         modelBuilder.Entity<Cart>(entity =>
         {
             entity.Property(e => e.Id).ValueGeneratedNever();
@@ -133,7 +137,7 @@ public partial class ApplicationDBContext : DbContext
 
         modelBuilder.Entity<Creativity>(entity =>
         {
-            entity.ToTable("Creativities");
+            entity.ToTable("Creativities", "dbo");
             entity.HasKey(item => item.Id);
             entity.Property(item => item.Type).HasMaxLength(50).IsRequired();
             entity.Property(item => item.Title).HasMaxLength(200).IsRequired();
@@ -147,6 +151,25 @@ public partial class ApplicationDBContext : DbContext
             entity.HasOne(item => item.Author).WithMany()
                 .HasForeignKey(item => item.AuthorId)
                 .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<CreativityLike>(entity =>
+        {
+            entity.ToTable("CreativityLikes", "dbo");
+            entity.HasKey(item => new { item.CreativityId, item.VisitorId });
+            entity.Property(item => item.Reaction).HasMaxLength(20).IsRequired();
+            entity.HasOne(item => item.Creativity).WithMany().HasForeignKey(item => item.CreativityId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<CreativityComment>(entity =>
+        {
+            entity.ToTable("CreativityComments", "dbo");
+            entity.HasKey(item => item.Id);
+            entity.Property(item => item.Name).HasMaxLength(100).IsRequired();
+            entity.Property(item => item.Content).HasMaxLength(2000).IsRequired();
+            entity.HasIndex(item => new { item.CreativityId, item.ParentId, item.CreatedAt, item.Id });
+            entity.HasOne(item => item.Parent).WithMany().HasForeignKey(item => item.ParentId).OnDelete(DeleteBehavior.NoAction);
+            entity.HasOne(item => item.Creativity).WithMany().HasForeignKey(item => item.CreativityId).OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<Role>(entity =>

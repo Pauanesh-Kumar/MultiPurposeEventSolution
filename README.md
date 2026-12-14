@@ -115,7 +115,7 @@ cd MultiPurposeEventSolution
 
 ### 2. Set configuration values
 
-Use .NET user-secrets for local development. Replace the placeholders with your own values; the token lifetimes shown are examples.
+Use .NET user-secrets for local development. Replace the placeholders with your own values; the token lifetimes shown are examples. Database credentials and a signing key were previously committed to this repository and remain in its Git history: rotate the database passwords and signing key in every affected environment, and invalidate tokens signed with the old key. Removing them from current files does not revoke them. Audit existing administrator accounts because earlier public registration permitted users to request that role. The tracked database connection strings are intentionally empty. For production supply `ConnectionStrings__DatabaseConnection` and the JWT settings through a secret manager or environment variables; .NET user-secrets apply only in Development.
 
 ```powershell
 cd .\App.API
@@ -136,19 +136,38 @@ Provision the existing application schema (including `dbo.Users`, roles, and tok
 
 ```powershell
 sqlcmd -S <server> -d <database> -E -b -i .\App.Infrastructure\Data\Sql\20261121_CreateCreativities.sql
+sqlcmd -S <server> -d <database> -E -b -i .\App.Infrastructure\Data\Sql\20261207_CreateCreativityInteractions.sql
+sqlcmd -S <server> -d <database> -E -b -i .\App.Infrastructure\Data\Sql\20261208_AddCreativityReactions.sql
+sqlcmd -S <server> -d <database> -E -b -i .\App.Infrastructure\Data\Sql\20261209_AddCreativityCommentThreads.sql
+sqlcmd -S <server> -d <database> -E -b -i .\App.Infrastructure\Data\Sql\20261212_CreateDirectMessages.sql
+sqlcmd -S <server> -d <database> -E -b -i .\App.Infrastructure\Data\Sql\20261214_CreateCreativityMedia.sql
 ```
 
+The fifth script creates the direct-messages table. The second script adds separate likes and comments tables; deleting a creation also deletes its interactions. The third script adds reactions and retains existing likes as Like. The fourth adds one-level comment replies and preserves existing comments as top-level entries. Apply all scripts in order to each target database before deploying this version. Back up the database and validate upgrades on a copy first. Public comments are immediately visible and unmoderated. Anonymous likes use a browser-stored identifier, which is not an identity guarantee; clearing browser storage permits another like. Anonymous write endpoints have per-process IP rate limits, so production deployments should also configure shared rate limiting and moderation.
+
 Use your approved SQL authentication method instead of `-E` when required. The script creates `dbo.Creativities` with a `Type` column and author/type/date index. If the earlier Poetry table exists, it renames it and assigns existing entries the `Poetry` type. If both tables exist, it stops for manual resolution. It does not bootstrap the rest of the application schema. The upgrade has not been integration-tested against a live SQL Server; back up the database and validate the script on an isolated copy before applying it.
+
+### Creativity file attachments
+
+A creation can have one uploaded file, separate from its optional external media URL. The author can add, replace or remove it when creating or editing. Supported extensions are JPG/JPEG, PNG, WebP, MP4, WebM, PDF and DOCX, up to 25 MiB. The server verifies the file signature and stores the bytes in SQL Server; this is not malware scanning. Use trusted uploads and add malware scanning and appropriate storage quotas before production. Existing files are deleted with their creation.
+
+`PUT /api/Creativity/{id}/media` accepts multipart field `file`; `DELETE` removes it. Both require the author's bearer token. `GET /api/Creativity/{id}/media` returns metadata; `GET /api/Creativity/{id}/media/content` returns the file and supports byte ranges. Public files are accessible to anyone; private and draft files are accessible only to the author. PDF and DOCX are served as downloads. The UI loads private files as authenticated blobs, so they are downloaded before playback; public videos can be streamed using range requests. The server loads each file into memory, so the 25 MiB limit is important.
+
+Creation/update and upload are separate requests. If upload fails, the work is already saved; retry in the form or edit it later. Back up the SQL database, including media, before schema upgrades.
+
+### Poetry recommendations
+
+The main API periodically trains an ML.NET text-featurization model from up to 1,000 most recently updated public poems in SQL Server. It refreshes at startup and checks for additions, edits, visibility changes and deletions every minute. The model is in memory and retrains after a restart. No private or draft content is used. At request time, the API queries the current public poems again before returning results. `/api/poetry-recommendations?visitorId=<browser-guid>` ranks unseen poems by content similarity to the positive reactions from that browser; the identifier is not an authenticated user profile, and clearing browser storage resets it. Without usable positive reactions or a trained model, it returns recent public poems and explicitly labels the response `recent`. With no unseen public poems it returns an empty list. Negative and emotional reactions are not treated as positive. This content-similarity model is not collaborative filtering or a quality guarantee.
 
 ### 4. Build and run
 
 ```powershell
 dotnet restore .\MultiPurposeEventSolution.slnx
 dotnet build .\MultiPurposeEventSolution.slnx --configuration Release
-dotnet run --project .\App.API\App.API.csproj
+dotnet run --project .\App.API\App.API.csproj --launch-profile https
 ```
 
-Open `/swagger` on the address the host prints to explore the API. `App.API/App.API.csproj` is the web host; the root `Program.cs` is not part of the solution.
+Open `/swagger` on the address the host prints to explore the API. `App.API/App.API.csproj` is the web host; the root `Program.cs` is not part of the solution. Angular's development configuration expects the API at `https://localhost:7074`; use the `https` API launch profile and trust the local ASP.NET Core development certificate if necessary (`dotnet dev-certs https --trust`). If a different API profile is used, update the Angular development API address to match.
 
 ## Configuration
 
@@ -160,17 +179,40 @@ Open `/swagger` on the address the host prints to explore the API. `App.API/App.
 | `Jwt__Audience` | Audience written to and expected in access tokens |
 | `Jwt__TokenExpiryInMinutes` | Lifetime of an access token, in minutes |
 | `Jwt__RefreshTokenExpiryInDays` | Lifetime of a refresh token, in days |
+| `AiSentiment__BaseUrl` / `AiSentiment__ApiKey` | Optional. URL (and `X-Api-Key`, if the AI API requires one) of MultiPurposeEvent.Ai. Used server-side by `GET api/Creativity/{id}/feedback-summary` to classify comment sentiment. Empty = AI analysis disabled. Development: `http://localhost:57227`. The AI model must be trained first (otherwise the summary reports "model not trained"). |
+| `AiWriting__BaseUrl` / `AiWriting__ApiKey` | AI service URL and service key for writing review and public Q&A. HTTPS is required except for loopback HTTP in Development. Configure the AI service in `ApiKey` or `Hybrid` mode and configure its chat deployment. Never put the key in Angular. |
 | `Cors__FrontendOrigin` | The single Angular UI origin allowed to call the API from a browser (for example `https://ui.example.com`, no trailing slash). Empty or `*` blocks all cross-origin calls. Development uses `http://localhost:4200`. |
 
-In hosted environments, set these as environment variables or protected secrets. Never commit credentials or signing keys.
+In hosted environments, set these as environment variables or protected secrets. Never commit credentials or signing keys. The AI API's opt-in JWT mode needs the same rotated secret, issuer and active-environment audience; see its README. A shared HS256 secret lets each holder sign tokens, so use asymmetric signing for stronger service separation. Review the tracked environment-specific configuration and rotate any exposed database credentials as well.
+
+### Creativity sentiment integration
+
+The signed-in author opens `/user/creativity/summary/{id}` in the separate Angular frontend. The main API checks ownership, loads SQL Server reactions and comments, then calls the AI API server-to-server using `AiSentiment:ApiKey`. By default `AiSentiment:Mode=MlNet` calls `/api/ml/sentiment`, which requires a model trained on labelled feedback in the AI application's PostgreSQL database. The opt-in `AiSentiment:Mode=Chat` calls `/api/sentiment/chat` instead: it sends comment text to the configured chat provider, returns an estimated label without a fabricated confidence score, and may be slow or inaccurate, especially for mixed-language text. For local Ollama set `AiSentiment:TimeoutSeconds` appropriately. A remote chat provider receives the comments; obtain consent and follow its data-handling policy. A missing model, rate limit or unavailable AI service is reported instead of suppressing reaction data. Results are not a substitute for human review. See `docs/MULTIPURPOSE-INTEGRATION.md` in the AI checkout for setup and limitations.
+
+The create and edit forms can optionally request suggestions via authenticated `POST /api/writing-assistant/review`. Clicking the button sends the draft, including private or unpublished text, to the AI service and its configured model provider; suggestions are displayed separately and are never applied automatically. Do not send sensitive material without appropriate permission. The service does not store drafts itself, but provider data handling and retention depend on the configured deployment. This path has mocked contract tests, not a live end-to-end verification.
+
+### Public questions and private messages
+
+`/questions` asks the main API, which sends excerpts (up to 3,000 characters each) from the 50 newest public creations to the AI service. The AI service embeds the question and candidates per request and uses a temporary PostgreSQL pgvector table to select up to five semantically similar works. This requires a working chat model and a 1,536-dimensional embedding model; embedding up to 51 inputs per request adds latency and provider costs. The main API rechecks all supplied items before returning the generated answer and links. If a source changed or became private or was deleted during the call, it returns 409 and the user can retry. No persistent creativity vector index is maintained, so removal from this flow requires no index cleanup. Older works are not searched, and answers and citations can be incorrect. Content public at retrieval can still be sent to the model provider before a subsequent visibility change. General AI knowledge is not verified against external sources. No creativity recommendations are implemented.
+
+`/messages` supports name search, conversations and 10-second polling for signed-in users. The main API stores messages in SQL Server and only returns each participant's copy. Deleting a conversation hides existing messages for that user; the other participant retains their copy until they delete it too, after which messages deleted by both are physically removed. New messages can start a new visible conversation. Database backups may retain deleted content; messages are not end-to-end encrypted and are not sent to AI. Access controls, retention, backups, user blocking, abuse handling and distributed rate limiting must be assessed before production use.
+
+The AI service also supports opt-in local Ollama inference; see its `docs/MULTIPURPOSE-INTEGRATION.md`. Set `AiWriting:TimeoutSeconds` on the main API when local inference needs more than the default 45 seconds. Changing embedding models requires a separate event knowledge index or re-embedding existing event knowledge; embeddings from different models must not be mixed.
+
+Apply the direct-messages SQL upgrade to each target database after taking and verifying a backup. A real three-service/provider end-to-end run is still required. Automated tests use SQLite and mocked AI responses.
 
 ## API reference
 
 | Method and route | Purpose | Input |
 | --- | --- | --- |
-| `POST /api/User/register-user` | Registers a user | Body: `RegisterUserDto` (name, email, password, phone number, role list) |
+| `POST /api/User/register-user` | Registers a user | Body: `RegisterUserDto` (name, email, password, phone number, role list containing only `User`) |
 | `POST /api/Token/generate-token` | Verifies credentials and returns an access and refresh token pair | JSON body: `GenerateTokenRequestDto` (`email`, `password`) |
 | `POST /api/Token/token-refresh` | Validates a token pair and returns a replacement | Body: `RefreshTokenRequestDto` (access token, refresh token) |
+| `POST /api/public-questions` | Answer a public question with optional recent public creation sources | JSON `question`, maximum 1,000 characters |
+| `POST /api/writing-assistant/review` | Request optional writing suggestions | Bearer token and JSON `text`, maximum 20,000 characters |
+| `GET /api/direct-messages/users?query=...` | Search users by name | Bearer token; 2–100 characters |
+| `GET /api/direct-messages/conversations` | List conversations visible to the caller | Bearer token |
+| `GET`, `POST`, `DELETE /api/direct-messages/conversations/{peerId}` | Read, send, or delete caller's copy | Bearer token; POST JSON `content`, up to 2,000 characters; GET optionally `before` message ID |
 | `GET /api/Creativity/author/{authorId}?type=Story` | Lists an author's work, optionally filtered by type | Optional bearer token |
 | `GET /api/Creativity/{id}` | Reads public work or the authenticated author's own work | Optional bearer token |
 | `POST /api/Creativity` | Creates creative work for the authenticated user | Bearer token and JSON including type |

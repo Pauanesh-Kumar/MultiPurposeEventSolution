@@ -9,14 +9,13 @@ using App.Infrastructure.Mappers;
 using App.Infrastructure.Mappings;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.IdentityModel.Tokens;
 using Serilog;
 using Serilog.Exceptions;
 using System.Configuration;
 using System.Text;
 using System.Text.Json.Serialization;
-
+using System.Threading.RateLimiting;
 
 
 namespace App.API
@@ -27,6 +26,12 @@ namespace App.API
         {
 
             var builder = WebApplication.CreateBuilder(args);
+            var jwtSecret = builder.Configuration["Jwt:Secret"];
+            if (string.IsNullOrWhiteSpace(jwtSecret))
+            {
+                throw new InvalidOperationException(
+                    "JWT signing secret is not configured. Set Jwt:Secret (for example, through the Jwt__Secret environment variable).");
+            }
 
             Log.Logger = new LoggerConfiguration()
                    .ReadFrom.Configuration(builder.Configuration)
@@ -44,6 +49,13 @@ namespace App.API
                 .AddJsonOptions(options => options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 
             builder.Services.AddMemoryCache();
+            builder.Services.AddRateLimiter(options =>
+            {
+                options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+                options.AddPolicy("public-interactions", context =>
+                    RateLimitPartition.GetFixedWindowLimiter(context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+                        _ => new FixedWindowRateLimiterOptions { PermitLimit = 30, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+            });
 
             // Only the one Angular UI origin may call the API from a browser (fail closed when unset).
             // Override per environment with Cors__FrontendOrigin.
@@ -70,7 +82,7 @@ namespace App.API
                     options.RequireHttpsMetadata = false;
                     options.TokenValidationParameters = new TokenValidationParameters()
                     {
-                        IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(builder.Configuration["Jwt:Secret"]!)),
+                        IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtSecret)),
                         ValidIssuer = builder.Configuration["Jwt:Issuer"],
                         ValidAudience = builder.Configuration["Jwt:Audience"],
                         ClockSkew = TimeSpan.Zero
@@ -80,7 +92,6 @@ namespace App.API
 
             // Register dependencies
             builder.Services.AddSingleton<IConfiguration>(builder.Configuration);
-            builder.Services.AddSingleton<ILoggerFactory, NullLoggerFactory>(); // For AutoMapper's internal needs
             builder.Services.AddTransient<RefreshTokenExpiryResolverInfra>(); // Explicitly register resolver
             //builder.Services.AddTransient<ITimeProvider, TimeProvider>(); // Register TimeProvider
            
@@ -94,6 +105,15 @@ namespace App.API
             builder.Services.AddApplication();
 
             builder.Services.AddInfrastructure(builder.Configuration.GetConnectionString("DatabaseConnection")!);
+            builder.Services.AddHostedService<PoetryRecommendationTrainer>();
+                        builder.Services.AddAiSentiment(builder.Configuration);
+            builder.Services.AddHttpClient("writing-ai", client =>
+            {
+                var seconds = builder.Configuration.GetValue<int?>("AiWriting:TimeoutSeconds") ?? 45;
+                if (seconds < 1 || seconds > 600)
+                    throw new InvalidOperationException("AiWriting:TimeoutSeconds must be between 1 and 600.");
+                client.Timeout = TimeSpan.FromSeconds(seconds);
+            }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 
             builder.Services.AddEndpointsApiExplorer();
             builder.Services.AddSwaggerGen();
@@ -131,6 +151,7 @@ namespace App.API
                 await next();
             });
             app.UseCors("FrontendOnly");
+            app.UseRateLimiter();
             app.UseAuthentication();
 
             app.UseAuthorization();

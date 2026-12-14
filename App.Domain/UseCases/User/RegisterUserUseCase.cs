@@ -29,18 +29,11 @@ namespace App.Domain.UseCases.User
             if (existingUser != null)
                 throw new InvalidOperationException("User already registered. Please check the Email!");
 
-            // Validate UserRoles
-            if (userDomain.UserRoles == null || !userDomain.UserRoles.Any())
-                throw new ArgumentException("At least one user role is required.");
+            if (userDomain.UserRoles == null || userDomain.UserRoles.Count != 1 ||
+                !string.Equals(userDomain.UserRoles[0], nameof(RoleEnum.User), StringComparison.OrdinalIgnoreCase))
+                throw new ArgumentException("Public registration only permits the User role.");
 
-            var validRoles = Enum.GetNames(typeof(RoleEnum));
-            var invalidRoles = userDomain.UserRoles
-                .Where(role => !validRoles.Contains(role, StringComparer.OrdinalIgnoreCase))
-                .ToList();
-
-            if (invalidRoles.Any())
-                throw new ArgumentException($"Invalid user roles: {string.Join(", ", invalidRoles)}");
-
+            userDomain.UserRoles = new List<string> { nameof(RoleEnum.User) };
             int rowsInserted = await _userRepository.AddUserAsync(userDomain);
 
             return rowsInserted > 0;

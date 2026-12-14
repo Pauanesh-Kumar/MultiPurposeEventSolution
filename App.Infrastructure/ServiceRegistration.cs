@@ -6,6 +6,7 @@ using App.Infrastructure.Data.Entities;
 using App.Infrastructure.ExternalServices;
 using App.Infrastructure.Mappers;
 using App.Infrastructure.Repositories;
+using App.Infrastructure.Recommendations;
 
 
 //using App.Infrastructure.Repositories;
@@ -35,10 +36,31 @@ namespace App.Infrastructure
             services.AddScoped<IUserRepository, UserRepository>();
             services.AddScoped<IUserTokenRepository, UserTokenRepository>();
             services.AddScoped<ICreativityRepository, CreativityRepository>();
+            services.AddScoped<IPublicCreativityRepository, PublicCreativityRepository>();
+            services.AddSingleton<PoetryRecommendationModel>();
+            services.AddScoped<IPublicCreativityAiSource, PublicCreativityAiSource>();
+            services.AddScoped<ICreativityFeedbackRepository, CreativityFeedbackRepository>();
             services.AddScoped<IPasswordService, PasswordService>();
             services.AddScoped<ITokenService, TokenService>();
            
 
+            return services;
+        }
+
+        public static IServiceCollection AddAiSentiment(
+            this IServiceCollection services,
+            IConfiguration configuration)
+        {
+            services.AddHttpClient<IFeedbackSentimentAnalyzer, AiSentimentClient>(client =>
+            {
+                var baseUrl = configuration["AiSentiment:BaseUrl"];
+                if (Uri.TryCreate(baseUrl?.TrimEnd('/') + "/", UriKind.Absolute, out var uri))
+                    client.BaseAddress = uri;
+                var seconds = configuration.GetValue<int?>("AiSentiment:TimeoutSeconds") ?? 5;
+                if (seconds < 1 || seconds > 300)
+                    throw new InvalidOperationException("AiSentiment:TimeoutSeconds must be between 1 and 300.");
+                client.Timeout = TimeSpan.FromSeconds(seconds);
+            });
             return services;
         }
     }

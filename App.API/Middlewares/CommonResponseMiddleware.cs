@@ -14,6 +14,12 @@ namespace App.API.Middlewares
 
         public async Task InvokeAsync(HttpContext context)
         {
+            if (context.GetEndpoint()?.Metadata.GetMetadata<SkipResponseEnvelopeAttribute>() is not null)
+            {
+                await _next(context);
+                return;
+            }
+
             var originalBody = context.Response.Body;
 
             using var memoryStream = new MemoryStream();
