@@ -28,6 +28,12 @@ A client can register an account, sign in with an email and password to receive 
 
 The solution separates HTTP handling, application orchestration, business rules, and technical details into four .NET projects. Authors can create and manage creative work of different types—such as poetry, stories, songs, visual art, and photography—with ownership and visibility enforced by domain use cases.
 
+### AI and Angular integration
+
+The Angular UI calls this API; this API stores user and creativity data in SQL Server and calls the separate [AI service](https://github.com/Pauanesh-Kumar/MultiPurposeEvent.Ai/tree/CoreMvcRepository) server-to-server for public questions, optional writing review and author comment sentiment. The service key stays on the backend. Public poetry recommendations use a separate local ML.NET model in this API. Event RAG and event agents belong to the AI service; Angular `/messages` is user-to-user messaging.
+
+For the complete three-project view, read [architecture](https://github.com/Pauanesh-Kumar/MultiPurposeEvent.Ai/blob/CoreMvcRepository/docs/ARCHITECTURE.md), [developer guide](https://github.com/Pauanesh-Kumar/MultiPurposeEvent.Ai/blob/CoreMvcRepository/docs/DEVELOPER-GUIDE.md), [integration setup](https://github.com/Pauanesh-Kumar/MultiPurposeEvent.Ai/blob/CoreMvcRepository/docs/MULTIPURPOSE-INTEGRATION.md), and [testing and results](https://github.com/Pauanesh-Kumar/MultiPurposeEvent.Ai/blob/CoreMvcRepository/docs/TESTING-AND-RESULTS.md). These guides describe data flow, configuration, commands and verification limits across the separate repositories.
+
 ## Features
 
 **Implemented**
