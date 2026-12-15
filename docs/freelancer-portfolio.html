@@ -130,11 +130,11 @@
           <article class="layer api"><span class="number">COMPOSITION ROOT</span><h3>App.API</h3><p>HTTP host, controllers and middleware. References both outer implementation projects and wires them with dependency injection.</p></article>
           <div class="dependency-note">References inward to both projects ↓</div>
           <article class="layer"><span class="number">APPLICATION LAYER</span><h3>App.Application</h3><p>DTOs, services, orchestration and mappings.</p><p class="dependency-note">Depends on Domain ↓</p></article>
-          <article class="layer"><span class="number">INFRASTRUCTURE ADAPTERS</span><h3>App.Infrastructure</h3><p>EF Core, SQL repositories and security services.</p><p class="dependency-note">Implements Domain contracts ↓</p></article>
-          <article class="layer domain"><span class="number">INNER CORE</span><h3>App.Domain</h3><p>Use cases, entities, roles and repository/security contracts.</p></article>
+          <article class="layer"><span class="number">INFRASTRUCTURE ADAPTERS</span><h3>App.Infrastructure</h3><p>EF Core, AI HTTP adapters, ML.NET trainer and security services.</p><p class="dependency-note">Implements Domain contracts ↓</p></article>
+          <article class="layer domain"><span class="number">INNER CORE</span><h3>App.Domain</h3><p>Use cases, entities, roles and repository, AI and recommendation contracts.</p></article>
         </div>
         <div class="rule"><strong>Dependency rule:</strong> API → Application and Infrastructure; Application → Domain; Infrastructure → Domain. Neither inner project references the other.</div>
-        <p>SQL Server is accessed by Infrastructure via EF Core. Infrastructure implements repository and security contracts defined in Domain. The browser calls the main API only; the API makes server-to-server requests to the separately deployed AI service. Poetry recommendations use a model hosted inside the main API.</p>
+        <p>Controllers and application services use Domain ports; Infrastructure implements EF Core, AI HTTP and recommendation adapters. Its hosted trainer owns the in-process ML.NET model. Angular calls only the main API; Infrastructure calls the separate AI service. Creativity recommendations currently include public poetry only.</p>
       </section>
 
       <section class="panel" id="ai" role="tabpanel" aria-labelledby="tab-ai" tabindex="0" hidden>
@@ -144,7 +144,7 @@
           <article class="tile"><strong>Public questions</strong><p>The API sends excerpts from recent public creations to the AI service, validates returned source IDs, and rechecks the source snapshot before returning answer links. Answers and citations can be wrong.</p></article>
           <article class="tile"><strong>Writing review</strong><p>The signed-in author explicitly submits the current draft. Private text may be forwarded to the configured model provider; suggestions are displayed separately and are never applied automatically.</p></article>
           <article class="tile"><strong>Author sentiment</strong><p>The API checks ownership, aggregates SQL reactions, and optionally classifies public comments using the AI service's trained ML model or configured chat mode. Labels are estimates.</p></article>
-          <article class="tile"><strong>Poetry recommendations</strong><p>The main API trains an in-memory ML.NET model using up to 1,000 public poems and ranks unseen items from positive browser reactions; cold starts fall back to recent public poems.</p></article>
+          <article class="tile"><strong>Creativity recommendations</strong><p>Infrastructure trains an in-memory ML.NET model using up to 1,000 public poems and ranks unseen items from positive browser reactions; cold starts fall back to recent public poems.</p></article>
         </div>
         <div class="rule"><strong>Data boundary:</strong> Angular never holds AI credentials. Questions, explicitly submitted drafts, and public comments can be sent server-to-server to the configured AI service/provider. Provider retention depends on deployment; do not send sensitive text without permission.</div>
       </section>
@@ -155,7 +155,7 @@
         <h3 style="margin-top:28px">Sign in and refresh</h3>
         <ol class="steps"><li>POST credentials in JSON; never put passwords in URLs or logs.</li><li>Verify the stored BCrypt hash, then issue JWT and random refresh token.</li><li>Persist the current token pair and expiry in SQL Server.</li><li>On refresh, validate claims, pair and expiry; rotate to a new pair.</li></ol>
         <h3 style="margin-top:28px">User-initiated AI assistance</h3>
-        <ol class="steps"><li>Angular sends a request to the main API, never directly to the AI service.</li><li>The API holds the service key and forwards only the content needed for that feature.</li><li>Public Q&A returns validated source links; author feedback stays owner-authorized.</li><li>AI answers and labels remain advisory; local poetry ranking is a separate ML.NET feature.</li></ol>
+        <ol class="steps"><li>Angular sends a request to the main API, never directly to the AI service.</li><li>Infrastructure AI adapters use the backend-held key and forward only the content needed for that feature.</li><li>Public Q&A returns validated source links; author feedback stays owner-authorized.</li><li>AI answers and labels remain advisory; local poetry ranking is a separate ML.NET feature.</li></ol>
       </section>
 
       <section class="panel" id="api" role="tabpanel" aria-labelledby="tab-api" tabindex="0" hidden>
@@ -166,7 +166,7 @@
         <div class="endpoint"><span class="method">POST</span><code>/api/public-questions</code><p>Optional AI answer grounded in recent public creations; source IDs are validated.</p></div>
         <div class="endpoint"><span class="method">POST</span><code>/api/writing-assistant/review</code><p>Authenticated, user-requested writing suggestions; draft text may be private.</p></div>
         <div class="endpoint"><span class="method">GET</span><code>/api/Creativity/{id}/feedback-summary</code><p>Owner-only reaction summary and optional AI comment sentiment.</p></div>
-        <div class="endpoint"><span class="method">GET</span><code>/api/poetry-recommendations</code><p>Main-API ML.NET content similarity using public poetry and browser reactions.</p></div>
+        <div class="endpoint"><span class="method">GET</span><code>/api/creativity-recommendations</code><p>Infrastructure ML.NET content similarity using public poetry and browser reactions; the old poetry route remains an alias.</p></div>
         <div class="grid">
           <article class="tile"><strong>Platform & data</strong><p>.NET 10 · ASP.NET Core · EF Core · SQL Server</p></article>
           <article class="tile"><strong>Identity & mapping</strong><p>JWT bearer · BCrypt · AutoMapper</p></article>

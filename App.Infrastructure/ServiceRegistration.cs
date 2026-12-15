@@ -37,7 +37,10 @@ namespace App.Infrastructure
             services.AddScoped<IUserTokenRepository, UserTokenRepository>();
             services.AddScoped<ICreativityRepository, CreativityRepository>();
             services.AddScoped<IPublicCreativityRepository, PublicCreativityRepository>();
-            services.AddSingleton<PoetryRecommendationModel>();
+            services.AddSingleton<CreativityRecommendationModel>();
+            services.AddScoped<ICreativityRecommendations, CreativityRecommendations>();
+            services.AddHostedService<CreativityRecommendationTrainer>();
+            services.AddScoped<IWritingAiClient, WritingAiClient>();
             services.AddScoped<IPublicCreativityAiSource, PublicCreativityAiSource>();
             services.AddScoped<ICreativityFeedbackRepository, CreativityFeedbackRepository>();
             services.AddScoped<IPasswordService, PasswordService>();
@@ -47,10 +50,17 @@ namespace App.Infrastructure
             return services;
         }
 
-        public static IServiceCollection AddAiSentiment(
+        public static IServiceCollection AddAiClients(
             this IServiceCollection services,
             IConfiguration configuration)
         {
+            services.AddHttpClient("writing-ai", client =>
+            {
+                var seconds = configuration.GetValue<int?>("AiWriting:TimeoutSeconds") ?? 45;
+                if (seconds < 1 || seconds > 600)
+                    throw new InvalidOperationException("AiWriting:TimeoutSeconds must be between 1 and 600.");
+                client.Timeout = TimeSpan.FromSeconds(seconds);
+            }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
             services.AddHttpClient<IFeedbackSentimentAnalyzer, AiSentimentClient>(client =>
             {
                 var baseUrl = configuration["AiSentiment:BaseUrl"];

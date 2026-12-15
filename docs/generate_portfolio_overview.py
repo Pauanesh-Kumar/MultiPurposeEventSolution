@@ -31,17 +31,17 @@ def slide(title, subtitle, cards, footer):
 frames = [
 	slide("Multi-Purpose Event Solution", "Angular 20 · ASP.NET Core / .NET 10 · SQL Server · server-side AI", [
 		("ANGULAR UI", ["Creative-work workspace", "Public questions + sources", "Writing review + insights", "No AI keys in browser"], "#ff8fa3"),
-		("MAIN API", ["JWT and ownership rules", "SQL Server persistence", "AI request proxy", "Local ML.NET poetry recs"], "#79dbe5"),
-		("AI SERVICE", ["Public Q&A retrieval", "Optional writing review", "Comment sentiment modes", "Provider data handling varies"], "#ffd479"),
+		("MAIN API", ["Domain ports + DI wiring", "Infrastructure AI adapters", "EF Core + ML.NET trainer", "Public-poetry matches"], "#79dbe5"),
+		("AI SERVICE", ["Public Q&A retrieval", "Optional writing review", "Hindi sentiment estimates", "Ollama or configured provider"], "#ffd479"),
 	], "Implemented: creativity, media, feedback, AI assistance and public recommendations"),
 	slide("Three services, clear boundaries", "The browser calls the main API; service credentials stay on the backend", [
 		("BROWSER", ["Angular route and forms", "User-initiated AI review", "Displays answers and sources", "Treats labels as estimates"], "#ff8fa3"),
-		("MAIN API", ["Validates source snapshots", "Enforces author ownership", "Stores app data in SQL", "Trains local recommendation model"], "#79dbe5"),
+		("MAIN API", ["Application + Domain ports", "Infrastructure HTTP + EF", "Infrastructure ML.NET", "Validates source snapshots"], "#79dbe5"),
 		("AI BACKEND", ["Separate application", "Temporary vector retrieval", "Configured model providers", "No guarantee of factuality"], "#ffd479"),
 	], "Public source excerpts, requested drafts and comments may be sent to a configured provider"),
 	slide("What is delivered and what remains", "A current portfolio view with implementation boundaries", [
 		("DELIVERED", ["Type-aware creative work", "Media and public reactions", "Q&A, writing, sentiment", "Browser-seeded poetry matches"], "#79dbe5"),
-		("VERIFICATION", ["Unit and contract tests", "AI requests are mocked", "Live provider E2E still needed", "SQL upgrades need validation"], "#ffd479"),
+		("VERIFICATION", ["Unit and contract tests", "Provider tests use fakes", "Live deployment needs checks", "SQL upgrades need validation"], "#ffd479"),
 		("FOLLOW-UP", ["Commerce workflows absent", "Azure deployment not turnkey", "Provider consent and retention", "Production controls required"], "#ff8fa3"),
 	], "See README and architecture docs for setup, security, privacy and deployment limitations"),
 ]

@@ -1,17 +1,16 @@
 using App.Domain.Entities;
 using App.Infrastructure.Data.Entities;
-using App.Infrastructure.Recommendations;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
-namespace App.API;
+namespace App.Infrastructure.Recommendations;
 
-public sealed class PoetryRecommendationTrainer(
+public sealed class CreativityRecommendationTrainer(
     IServiceScopeFactory scopes,
-    PoetryRecommendationModel model,
-    ILogger<PoetryRecommendationTrainer> logger) : BackgroundService
+    CreativityRecommendationModel model,
+    ILogger<CreativityRecommendationTrainer> logger) : BackgroundService
 {
     private static readonly TimeSpan RefreshInterval = TimeSpan.FromMinutes(1);
     private const int MaxDocuments = 1000;
@@ -28,7 +27,7 @@ public sealed class PoetryRecommendationTrainer(
                 var documents = await db.Creativities.AsNoTracking()
                     .Where(x => x.Status == (int)CreativityStatus.Public && x.Type == "Poetry")
                     .OrderByDescending(x => x.UpdatedAt).ThenByDescending(x => x.Id).Take(MaxDocuments)
-                    .Select(x => new PoetryDocument(x.Id, x.Title, x.Category, x.Tags, x.Content))
+                    .Select(x => new CreativityDocument(x.Id, x.Title, x.Category, x.Tags, x.Content))
                     .ToListAsync(stoppingToken);
                 await Task.Run(() => model.Train(documents), stoppingToken);
                 model.MarkReady();
@@ -37,7 +36,7 @@ public sealed class PoetryRecommendationTrainer(
             catch (Exception ex)
             {
                 model.MarkUnavailable();
-                logger.LogError(ex, "Poetry recommendation model refresh failed; retaining the previous model");
+                logger.LogError(ex, "Creativity recommendation model refresh failed; retaining the previous model");
             }
         } while (await timer.WaitForNextTickAsync(stoppingToken));
     }

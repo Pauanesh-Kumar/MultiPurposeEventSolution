@@ -105,15 +105,7 @@ namespace App.API
             builder.Services.AddApplication();
 
             builder.Services.AddInfrastructure(builder.Configuration.GetConnectionString("DatabaseConnection")!);
-            builder.Services.AddHostedService<PoetryRecommendationTrainer>();
-                        builder.Services.AddAiSentiment(builder.Configuration);
-            builder.Services.AddHttpClient("writing-ai", client =>
-            {
-                var seconds = builder.Configuration.GetValue<int?>("AiWriting:TimeoutSeconds") ?? 45;
-                if (seconds < 1 || seconds > 600)
-                    throw new InvalidOperationException("AiWriting:TimeoutSeconds must be between 1 and 600.");
-                client.Timeout = TimeSpan.FromSeconds(seconds);
-            }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+            builder.Services.AddAiClients(builder.Configuration);
 
             builder.Services.AddEndpointsApiExplorer();
             builder.Services.AddSwaggerGen();

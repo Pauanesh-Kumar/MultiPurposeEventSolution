@@ -1,7 +1,9 @@
 using System.Net;
 using System.Text;
 using App.API.Controllers;
+using App.Application.Services;
 using App.Domain.Interfaces.Repositories;
+using App.Infrastructure.ExternalServices;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Configuration;
@@ -81,6 +83,7 @@ public sealed class PublicQuestionsTests
         }).Build();
         var environment = new Mock<IWebHostEnvironment>();
         environment.SetupGet(e => e.EnvironmentName).Returns("Production");
-        return new PublicQuestionsController(source, factory.Object, config, environment.Object, NullLogger<PublicQuestionsController>.Instance);
+        var client = new WritingAiClient(factory.Object, config, environment.Object, NullLogger<WritingAiClient>.Instance);
+        return new PublicQuestionsController(new PublicQuestionService(source, client, NullLogger<PublicQuestionService>.Instance));
     }
 }

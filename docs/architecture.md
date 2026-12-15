@@ -32,7 +32,8 @@ flowchart LR
 
 	Client -->|Bearer token + JSON| API
 	Swagger -->|HTTP + JSON| API
-	API -->|EF Core| DB
+	API -->|Domain contracts| Infra[Infrastructure adapters]
+	Infra -->|EF Core| DB
 ```
 
 The preceding diagram is an API-only request view; the integrated topology below adds the Angular UI, AI service and local recommendation model.
@@ -41,15 +42,23 @@ The preceding diagram is an API-only request view; the integrated topology below
 
 ```mermaid
 flowchart LR
-	Browser[Angular 20 browser UI] -->|HTTP / JSON / JWT| API[ASP.NET Core main API]
-	API --> APP[Application services and Domain use cases]
-	API --> INFRA[Infrastructure adapters]
-	INFRA --> SQL[(Main SQL Server)]
-	API -->|Q&A, writing review, optional sentiment| AIS[Separate AI service]
-	AIS --> AIPG[(AI service PostgreSQL / pgvector)]
-	API -->|Local poetry ranking| ML[In-process ML.NET model]
-	ML --> SQL
+	UI["Angular 20<br/>public, author and messaging UI"] -->|"HTTP / JSON / JWT"| API
+	subgraph Main["Main API - .NET 10"]
+		API["Controllers and DI"] --> APP["Application orchestration"]
+		API --> PORTS["Domain use cases and ports"]
+		APP --> PORTS
+		API --> INFRA["Infrastructure adapters"]
+		INFRA -. "implements" .-> PORTS
+		INFRA --> ML["ML.NET trainer and model"]
+	end
+	INFRA --> SQL[("SQL Server: creativity, media, messages")]
+	ML -->|"public poetry and reactions"| SQL
+	INFRA -->|"service key: Q&A, review, sentiment"| AI["Separate AI API - .NET 11"]
+	AI --> PG[("PostgreSQL / pgvector")]
+	AI --> Provider["Local Ollama or configured model provider"]
 ```
+
+The dotted arrow denotes contract implementation; it is not an HTTP request. The model and trainer shown inside the main API recommend public poetry, not AI-service event recommendations.
 
 ## Projects and dependency rules
 
@@ -59,7 +68,7 @@ Project-reference arrows below point from the referencing project toward the pro
 flowchart TB
 	Client[HTTP client / Swagger UI] --> API[App.API<br/>host, controllers, middleware]
 	API --> APP[App.Application<br/>services, DTOs, mappings]
-	API --> INFRA[App.Infrastructure<br/>EF Core, repositories, security]
+	API --> INFRA[App.Infrastructure<br/>EF Core, AI HTTP, ML.NET, security]
 	APP --> DOMAIN[App.Domain<br/>use cases, entities, contracts]
 	INFRA --> DOMAIN
 	INFRA --> DB[(SQL Server)]
@@ -73,7 +82,7 @@ The production project dependencies follow the Clean Architecture direction:
 
 - `App.API` is the composition root. It references Application and Infrastructure and wires their registrations during startup.
 - `App.Application` references Domain only. It coordinates use cases through application services, DTOs, and mappings.
-- `App.Infrastructure` references Domain and implements its repository and security-service contracts.
+- `App.Infrastructure` references Domain and implements persistence, security, AI HTTP and recommendation contracts; it owns the hosted ML.NET trainer.
 - `App.Domain` has no project references; it owns the core use cases, models, roles, and abstractions.
 - `App.Infrastructure.Tests` is an outer test project and references the production projects to test them.
 
@@ -84,14 +93,14 @@ The production project dependencies follow the Clean Architecture direction:
 | `App.API` | HTTP boundary and dependency composition | `Program.cs`, controllers, JWT bearer setup, Swagger, CORS, Serilog, response/error middleware |
 | `App.Application` | Use-case orchestration and transport models | `AuthService`, `UserService`, `CreativityService`, DTOs, service interfaces, AutoMapper profile and password-hash resolver |
 | `App.Domain` | Business rules and contracts | User/token and Creativity models, `RoleEnum`, registration, token and Creativity use cases, repository/service interfaces |
-| `App.Infrastructure` | Technical adapters | EF Core `ApplicationDBContext`, repositories, entity mappings, BCrypt password service, JWT/token service |
+| `App.Infrastructure` | Technical adapters | EF Core repositories, AI HTTP clients, ML.NET recommendation model and hosted trainer, BCrypt password and JWT services |
 | `App.Infrastructure.Tests` | Automated checks | xUnit tests with Moq and Bogus, including controller contract checks |
 
 ## Runtime workflows
 
 Creativity attachments are stored in SQL Server's `CreativityMedia` table, one per creation, after applying `20261214_CreateCreativityMedia.sql`. Authenticated owners can upload, replace and remove files; content reads recheck current publication status and ownership. Only selected image, video and document types are accepted, with signature and size checks. The binary endpoint bypasses the JSON response envelope and supports HTTP ranges. Documents download, and private UI media is fetched with authorization. File validation is not malware scanning; production deployments need additional scanning and quotas.
 
-The API-hosted poetry recommendation worker checks the latest 1,000 public poems at startup and every minute. It fits an ML.NET text feature model only when the corpus changes and atomically swaps in-memory vectors. Requests fetch current public candidates and browser reactions from SQL Server, score unseen poems against positive reactions, and label cold-start results as recent. No private content enters training. The browser identifier is not a user account, and the in-memory model is rebuilt per API instance after restart.
+The API host runs the Infrastructure creativity recommendation worker, which checks the latest 1,000 public poems at startup and every minute. It fits an ML.NET text feature model only when the corpus changes and atomically swaps in-memory vectors. Requests fetch current public candidates and browser reactions from SQL Server, score unseen poems against positive reactions, and label cold-start results as recent. No private content enters training. The browser identifier is not a user account, and the in-memory model is rebuilt per API instance after restart.
 
 The API uses controller routes under `/api/[controller]`. Sign-in credentials are sent in the request body; the GET/query-string behavior shown in the older uploaded architecture files is no longer current.
 
@@ -108,28 +117,33 @@ flowchart LR
         Feed[Public poetry feed]
     end
     subgraph MainAPI[ASP.NET Core main API]
-        QAPI[POST /api/public-questions]
-        WAPI[POST /api/writing-assistant/review]
-        FAPI[GET /api/Creativity/{id}/feedback-summary]
-        RecAPI[GET /api/poetry-recommendations]
-        Recommender[ML.NET trainer and in-memory vectors]
+        QAPI[Public questions controller]
+        WAPI[Writing assistant controller]
+        FAPI[Feedback summary controller]
+        RecAPI[Creativity recommendations controller]
+        App[Application orchestration and domain use cases]
+        Ports[Domain AI, recommendation and repository ports]
+        AIAdapter[Infrastructure AI HTTP adapters]
+        DataAdapter[Infrastructure EF repositories and recommendation adapter]
+        Model[Infrastructure ML.NET model and hosted trainer]
     end
     SQL[(Main SQL Server)]
     AI[Separate AI service]
     AIPG[(AI service PostgreSQL / temporary pgvector search)]
-    Questions --> QAPI
-    Review --> WAPI
-    Summary --> FAPI
-    Feed --> RecAPI
-    QAPI -->|Recent public work + question| AI
-    WAPI -->|User-submitted draft| AI
-    FAPI -->|Comment batches; MlNet or Chat mode| AI
+    Provider[Local Ollama or configured chat and embedding provider]
+    Questions --> QAPI --> App
+    Review --> WAPI --> Ports
+    Summary --> FAPI --> App
+    Feed --> RecAPI --> Ports
+    App --> Ports
+    Ports -->|resolved at runtime| AIAdapter
+    Ports -->|resolved at runtime| DataAdapter
+    AIAdapter -->|Q&A, review, sentiment| AI
     AI --> AIPG
-    QAPI --> SQL
-    FAPI --> SQL
-    RecAPI --> SQL
-    SQL --> Recommender
-    Recommender --> RecAPI
+    AI --> Provider
+    DataAdapter --> SQL
+    DataAdapter --> Model
+    Model -->|public corpus| SQL
 ```
 
 | Feature and UI | Main API behavior | AI/model behavior and boundaries |
@@ -137,7 +151,7 @@ flowchart LR
 | Public Q&A at `/questions` | `POST /api/public-questions` retrieves up to 50 recent public creations, sends excerpts capped at 3,000 characters, then validates returned answer/source IDs and rechecks the source snapshot before returning links. A changed/deleted/restricted source returns 409. | The AI service embeds the question and candidates per request, selects up to five relevant works using temporary PostgreSQL/pgvector storage, and generates an answer. Older works are not searched; answers/citations can be wrong. No persistent creativity vector index is maintained. |
 | Writing suggestions on create/edit | Authenticated `POST /api/writing-assistant/review` forwards text to the configured AI service; response is bounded and shown separately by Angular. | Drafts may be private/unpublished. The user explicitly requests a review; suggestions are never applied automatically. Provider retention/data handling depends on deployment. Do not send sensitive content without permission. |
 | Author feedback at `/user/creativity/summary/{id}` | `GET /api/Creativity/{id}/feedback-summary` enforces author ownership, loads reactions/comments from SQL Server, aggregates reaction categories and asks the configured sentiment analyzer to classify comment batches. | `AiSentiment:Mode=MlNet` (default) calls the AI service's trained sentiment model; optional `Chat` mode calls chat inference and intentionally has no fabricated confidence score. Results may be unavailable, rate-limited, or inaccurate; the UI presents status and estimates. |
-| Public poetry recommendations | `GET /api/poetry-recommendations` queries current public poetry and browser reaction IDs, excludes seen entries and returns `similar` or `recent` mode. | A hosted API worker trains an ML.NET text-feature model on at most the 1,000 most recently updated public poems at startup and every minute. It remains in memory per API instance. Positive reactions seed similarity; no private/draft text is trained. Cold starts or no positive seeds fall back to recent items. |
+| Creativity recommendations (public poetry only) | `GET /api/creativity-recommendations` (legacy alias `/api/poetry-recommendations`) queries current public poetry and browser reaction IDs, excludes seen entries and returns `similar` or `recent` mode. | A hosted API worker trains an ML.NET text-feature model on at most the 1,000 most recently updated public poems at startup and every minute. It remains in memory per API instance. Positive reactions seed similarity; no private/draft text is trained. Cold starts or no positive seeds fall back to recent items. |
 
 AI integration configuration uses `AiWriting:BaseUrl`/`ApiKey` and `AiSentiment:BaseUrl`/`ApiKey`/`Mode`. Writing and Q&A enforce HTTPS except for loopback HTTP in Development; the sentiment client accepts HTTP or HTTPS, so configure HTTPS for production. Writing and Q&A share the bounded `writing-ai` HTTP client; sentiment has a separate timeout, truncates each comment to 2,000 characters, and caches validated labels by SHA-256 text hash for 24 hours. The default sentiment batch limit is 15 new texts in ML mode and 5 in Chat mode; configuration may set a batch from 1 to 50. Only `Positive`, `Neutral`, and `Negative` labels are accepted; Chat mode does not invent a confidence score. See the [backend README](../README.md#ai-and-angular-integration) and AI application's integration guide for service setup.
 
@@ -252,7 +266,7 @@ The request body is `GenerateTokenRequestDto` and requires both `Email` and `Pas
 - **Logging:** Serilog request logging is enabled by the API host. The token controller no longer logs credentials.
 - **API description:** Swagger/OpenAPI is registered by the API host and exposed at `/swagger`.
 - **CORS:** the `FrontendOnly` policy allows only the single origin in `Cors:FrontendOrigin`, the methods GET/POST/PUT/DELETE, and the `Authorization` and `Content-Type` headers, without credentials. A middleware also returns 403 for browser requests carrying a different `Origin` (same-origin Swagger and requests without an `Origin` header pass). CORS is a browser control; JWT authorization remains the real access protection.
-- **AI adapters:** question answering and writing review are API proxy endpoints authenticated with a backend-held service key. Sentiment analysis is an application/domain service abstraction implemented by the Infrastructure HTTP client; API-local poetry recommendations do not call the external AI service.
+- **AI adapters:** controllers and application orchestration use Domain ports. Infrastructure HTTP adapters call the AI service with server-side credentials for Q&A, writing review and sentiment. Infrastructure also owns the local recommendation adapter, ML.NET model and hosted trainer; recommendations do not call the external AI service.
 
 ## Data architecture
 

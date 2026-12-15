@@ -9,8 +9,17 @@ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 
 namespace App.Infrastructure.Tests;
 
-public sealed class PoetryRecommendationsControllerTests
+public sealed class CreativityRecommendationsControllerTests
 {
+    [Fact]
+    public void ExposesCurrentAndLegacyRoutes()
+    {
+        var routes = typeof(CreativityRecommendationsController).GetCustomAttributes(typeof(RouteAttribute), false)
+            .Cast<RouteAttribute>().Select(route => route.Template).ToArray();
+        Assert.Contains("api/creativity-recommendations", routes);
+        Assert.Contains("api/poetry-recommendations", routes);
+    }
+
     [Fact]
     public async Task RecommendsOnlyUnseenPublicPoetryAndUsesBrowserReactions()
     {
@@ -36,9 +45,9 @@ public sealed class PoetryRecommendationsControllerTests
         }
         var options = new DbContextOptionsBuilder<ApplicationDBContext>().UseSqlite(connection).Options;
         await using var db = new TestContext(options);
-        var model = new PoetryRecommendationModel();
+        var model = new CreativityRecommendationModel();
         model.Train([new(1, "rain river", "nature", null, "rain river"), new(2, "river rain", "nature", null, "river rain"), new(3, "city train", "travel", null, "city train")]);
-        var controller = new PoetryRecommendationsController(db, model);
+        var controller = new CreativityRecommendationsController(new CreativityRecommendations(db, model));
         var result = Assert.IsType<OkObjectResult>(await controller.Get(visitor));
         var body = JsonSerializer.SerializeToElement(result.Value);
         Assert.Equal("similar", body.GetProperty("mode").GetString());

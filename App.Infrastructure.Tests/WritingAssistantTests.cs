@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text;
 using App.API.Controllers;
+using App.Infrastructure.ExternalServices;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Configuration;
@@ -11,9 +12,13 @@ namespace App.Infrastructure.Tests;
 
 public sealed class WritingAssistantTests
 {
-    private sealed class Handler(Func<HttpRequestMessage, Task<HttpResponseMessage>> send) : HttpMessageHandler
+    private sealed class Handler(Func<HttpRequestMessage, Task<HttpResponseMessage>> send, Action<CancellationToken>? checkCancellation = null) : HttpMessageHandler
     {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) => send(request);
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            checkCancellation?.Invoke(cancellationToken);
+            return send(request);
+        }
     }
 
     private static WritingAssistantController Create(Handler handler, string url = "https://ai.example", string key = "test-key", string environment = "Production")
@@ -27,7 +32,8 @@ public sealed class WritingAssistantTests
         }).Build();
         var host = new Mock<IWebHostEnvironment>();
         host.SetupGet(h => h.EnvironmentName).Returns(environment);
-        return new WritingAssistantController(factory.Object, config, host.Object, NullLogger<WritingAssistantController>.Instance);
+        var client = new WritingAiClient(factory.Object, config, host.Object, NullLogger<WritingAiClient>.Instance);
+        return new WritingAssistantController(client, NullLogger<WritingAssistantController>.Instance);
     }
 
     [Fact]
@@ -76,5 +82,38 @@ public sealed class WritingAssistantTests
         }));
         var result = await Create(handler).Review(new WritingReviewRequest { Text = "draft" }, default);
         Assert.Equal(502, Assert.IsType<ObjectResult>(result).StatusCode);
+    }
+
+    [Fact]
+    public async Task Review_ReportsMalformedJsonAsUnavailable()
+    {
+        var handler = new Handler(_ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("{", Encoding.UTF8, "application/json")
+        }));
+        var result = await Create(handler).Review(new WritingReviewRequest { Text = "draft" }, default);
+        Assert.Equal(503, Assert.IsType<ObjectResult>(result).StatusCode);
+    }
+
+    [Fact]
+    public async Task Review_PropagatesCallerCancellation()
+    {
+        using var cancellation = new CancellationTokenSource();
+        cancellation.Cancel();
+        var handler = new Handler(_ => throw new InvalidOperationException("Should not call AI"), token => token.ThrowIfCancellationRequested());
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Create(handler).Review(new WritingReviewRequest { Text = "draft" }, cancellation.Token));
+    }
+
+    [Fact]
+    public async Task Review_AllowsLoopbackHttpOnlyInDevelopment()
+    {
+        var handler = new Handler(_ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("{\"suggestion\":\"Suggestion\"}", Encoding.UTF8, "application/json")
+        }));
+        var result = await Create(handler, "http://localhost:5000", environment: "Development").Review(new WritingReviewRequest { Text = "draft" }, default);
+        Assert.IsType<OkObjectResult>(result);
+        var denied = await Create(handler, "http://localhost:5000").Review(new WritingReviewRequest { Text = "draft" }, default);
+        Assert.Equal(503, Assert.IsType<ObjectResult>(denied).StatusCode);
     }
 }

@@ -54,22 +54,26 @@ For the complete three-project view, read [architecture](https://github.com/Paua
 
 ```mermaid
 flowchart LR
-    Browser[Browser] --> UI[Angular 20 UI]
-    UI -->|HTTP / JSON / JWT| API[App.API]
-    API --> APP[App.Application]
-    APP --> DOMAIN[App.Domain]
-    INFRA[App.Infrastructure] --> DOMAIN
-    API --> INFRA
-    INFRA --> SQL[(SQL Server)]
-    API -->|Q&A, writing review, optional sentiment| AIS[Separate AI service]
-    AIS --> AIDB[(AI service PostgreSQL / pgvector)]
-    API -->|Local recommendation model| ML[In-memory ML.NET]
-    ML --> SQL
+    UI["Angular 20 UI<br/>feed, questions, editor, messages"] -->|"HTTP / JSON / JWT"| API
+    subgraph MAIN["Main API - .NET 10"]
+        API["App.API<br/>controllers and composition"] --> APP["App.Application<br/>orchestration"]
+        APP --> DOMAIN["App.Domain<br/>use cases and ports"]
+        API --> INFRA["App.Infrastructure<br/>HTTP and EF adapters"]
+        INFRA -. "implements" .-> DOMAIN
+        INFRA --> REC["ML.NET model and trainer<br/>public poetry recommendations"]
+    end
+    INFRA --> SQL[("SQL Server<br/>creativity, media, messages")]
+    REC -->|"public poetry and reactions"| SQL
+    INFRA -->|"service key: Q&A, review, sentiment"| AI["Separate AI API<br/>.NET 11"]
+    AI --> PG[("PostgreSQL / pgvector<br/>AI data and temporary search")]
+    AI --> PROVIDER["Chat and embeddings<br/>local Ollama or configured provider"]
 ```
 
+Solid arrows show requests or data access; the dotted arrow shows an implemented Domain contract. The main API's ML.NET poetry recommendations are separate from AI-service sentiment and event models.
+
 - **Angular UI** calls the main API; AI service credentials remain server-side and are never placed in browser configuration.
-- **App.API** hosts HTTP controllers, middleware, authentication, and dependency composition. Application orchestrates use cases; Domain owns business rules; Infrastructure implements persistence and security adapters.
-- **AI service** handles optional public Q&A, writing review, and comment sentiment. Poetry recommendations are a separate in-process ML.NET feature in the main API; event RAG/agents are outside this application.
+- **App.API** hosts HTTP controllers, middleware, authentication, and dependency composition. Application orchestrates use cases; Domain owns business rules and ports; Infrastructure implements persistence, AI HTTP and recommendation adapters, including the hosted ML.NET trainer.
+- **AI service** handles optional public Q&A, writing review, and comment sentiment. Creativity recommendations currently cover public poetry only and use a separate in-process ML.NET model; event RAG/agents are outside this application.
 
 Project dependencies point inward: Application depends on Domain, and Infrastructure implements Domain contracts. The API is the composition root and references both Application and Infrastructure to wire implementations into the dependency-injection container. Domain has no project dependencies.
 
@@ -164,9 +168,9 @@ A creation can have one uploaded file, separate from its optional external media
 
 Creation/update and upload are separate requests. If upload fails, the work is already saved; retry in the form or edit it later. Back up the SQL database, including media, before schema upgrades.
 
-### Poetry recommendations
+### Creativity recommendations
 
-The main API periodically trains an ML.NET text-featurization model from up to 1,000 most recently updated public poems in SQL Server. It refreshes at startup and checks for additions, edits, visibility changes and deletions every minute. The model is in memory and retrains after a restart. No private or draft content is used. At request time, the API queries the current public poems again before returning results. `/api/poetry-recommendations?visitorId=<browser-guid>` ranks unseen poems by content similarity to the positive reactions from that browser; the identifier is not an authenticated user profile, and clearing browser storage resets it. Without usable positive reactions or a trained model, it returns recent public poems and explicitly labels the response `recent`. With no unseen public poems it returns an empty list. Negative and emotional reactions are not treated as positive. This content-similarity model is not collaborative filtering or a quality guarantee.
+The main API periodically trains an ML.NET text-featurization model from up to 1,000 most recently updated public poems in SQL Server. It refreshes at startup and checks for additions, edits, visibility changes and deletions every minute. The model is in memory and retrains after a restart. No private or draft content is used. At request time, the API queries the current public poems again before returning results. `/api/creativity-recommendations?visitorId=<browser-guid>` ranks unseen poems by content similarity to the positive reactions from that browser; the identifier is not an authenticated user profile, and clearing browser storage resets it. Without usable positive reactions or a trained model, it returns recent public poems and explicitly labels the response `recent`. With no unseen public poems it returns an empty list. Negative and emotional reactions are not treated as positive. The legacy `/api/poetry-recommendations` route remains an alias. This content-similarity model is not collaborative filtering or a quality guarantee.
 
 ### 4. Build and run
 
@@ -195,8 +199,8 @@ Open `/swagger` on the address the host prints to explore the API. `App.API/App.
 In hosted environments, set these as environment variables or protected secrets. Never commit credentials or signing keys. The AI API's opt-in JWT mode needs the same rotated secret, issuer and active-environment audience; see its README. A shared HS256 secret lets each holder sign tokens, so use asymmetric signing for stronger service separation. Review the tracked environment-specific configuration and rotate any exposed database credentials as well.
 
 ### Creativity sentiment integration
-For local chat sentiment, the AI service preserves readable Unicode in the comment prompt, including Hindi, while keeping the comment JSON-escaped. If the summary reports the AI service unavailable, check the AI API, Ollama model availability and available memory. Main API sentiment results are cached in memory for 24 hours; restart the main API after correcting a provider or model issue to clear earlier cached results. Labels remain estimates, including for mixed or ambiguous comments.
 
+For local chat sentiment, the AI service preserves readable Unicode in the comment prompt, including Hindi, while keeping the comment JSON-escaped. If the summary reports the AI service unavailable, check the AI API, Ollama model availability and available memory. Main API sentiment results are cached in memory for 24 hours; restart the main API after correcting a provider or model issue to clear earlier cached results. Labels remain estimates, including for mixed or ambiguous comments.
 
 The signed-in author opens `/user/creativity/summary/{id}` in the separate Angular frontend. The main API checks ownership, loads SQL Server reactions and comments, then calls the AI API server-to-server using `AiSentiment:ApiKey`. By default `AiSentiment:Mode=MlNet` calls `/api/ml/sentiment`, which requires a model trained on labelled feedback in the AI application's PostgreSQL database. The opt-in `AiSentiment:Mode=Chat` calls `/api/sentiment/chat` instead: it sends comment text to the configured chat provider, returns an estimated label without a fabricated confidence score, and may be slow or inaccurate, especially for mixed-language text. For local Ollama set `AiSentiment:TimeoutSeconds` appropriately. A remote chat provider receives the comments; obtain consent and follow its data-handling policy. A missing model, rate limit or unavailable AI service is reported instead of suppressing reaction data. Results are not a substitute for human review. See `docs/MULTIPURPOSE-INTEGRATION.md` in the AI checkout for setup and limitations.
 
@@ -204,7 +208,7 @@ The create and edit forms can optionally request suggestions via authenticated `
 
 ### Public questions and private messages
 
-`/questions` asks the main API, which sends excerpts (up to 3,000 characters each) from the 50 newest public creations to the AI service. The AI service embeds the question and candidates per request and uses a temporary PostgreSQL pgvector table to select up to five semantically similar works. This requires a working chat model and a 1,536-dimensional embedding model; embedding up to 51 inputs per request adds latency and provider costs. The main API rechecks all supplied items before returning the generated answer and links. If a source changed or became private or was deleted during the call, it returns 409 and the user can retry. No persistent creativity vector index is maintained, so removal from this flow requires no index cleanup. Older works are not searched, and answers and citations can be incorrect. Content public at retrieval can still be sent to the model provider before a subsequent visibility change. General AI knowledge is not verified against external sources. Public poetry similarity recommendations are implemented separately by the main API's local ML.NET model (see [Poetry recommendations](#poetry-recommendations)).
+`/questions` asks the main API, which sends excerpts (up to 3,000 characters each) from the 50 newest public creations to the AI service. The AI service embeds the question and candidates per request and uses a temporary PostgreSQL pgvector table to select up to five semantically similar works. This requires a working chat model and a 1,536-dimensional embedding model; embedding up to 51 inputs per request adds latency and provider costs. The main API rechecks all supplied items before returning the generated answer and links. If a source changed or became private or was deleted during the call, it returns 409 and the user can retry. No persistent creativity vector index is maintained, so removal from this flow requires no index cleanup. Older works are not searched, and answers and citations can be incorrect. Content public at retrieval can still be sent to the model provider before a subsequent visibility change. General AI knowledge is not verified against external sources. Public poetry similarity recommendations are implemented separately by the main API's local ML.NET model (see [Creativity recommendations](#creativity-recommendations)).
 
 `/messages` supports name search, conversations and 10-second polling for signed-in users. The main API stores messages in SQL Server and only returns each participant's copy. Deleting a conversation hides existing messages for that user; the other participant retains their copy until they delete it too, after which messages deleted by both are physically removed. New messages can start a new visible conversation. Database backups may retain deleted content; messages are not end-to-end encrypted and are not sent to AI. Access controls, retention, backups, user blocking, abuse handling and distributed rate limiting must be assessed before production use.
 
@@ -230,12 +234,12 @@ Apply the direct-messages SQL upgrade to each target database after taking and v
 | `PUT /api/Creativity/{id}` | Updates work owned by the authenticated user | Bearer token and JSON including type |
 | `DELETE /api/Creativity/{id}` | Deletes work owned by the authenticated user | Bearer token |
 
-AI-facing endpoints include public `POST /api/public-questions`, authenticated `POST /api/writing-assistant/review`, and author-only `GET /api/Creativity/{id}/feedback-summary`; local poetry suggestions use `GET /api/poetry-recommendations`.
+AI-facing endpoints include public `POST /api/public-questions`, authenticated `POST /api/writing-assistant/review`, and author-only `GET /api/Creativity/{id}/feedback-summary`; local creativity suggestions use `GET /api/creativity-recommendations` (public poetry only; `/api/poetry-recommendations` remains an alias).
 
 | Additional GET route | Purpose | Input |
 | --- | --- | --- |
 | `GET /api/Creativity/{id}/feedback-summary` | Author-only reaction summary and optional AI comment sentiment | Bearer token; creation owner only |
-| `GET /api/poetry-recommendations` | Recent or browser-preference-ranked public poetry | `visitorId` GUID; optional `count` from 1–20 |
+| `GET /api/creativity-recommendations` | Recent or browser-preference-ranked public poetry | `visitorId` GUID; optional `count` from 1–20 |
 
 See [AI and Angular integration](#ai-and-angular-integration) and the [AI architecture](docs/architecture.md#ai-architecture-and-workflows) for payload flow, modes and privacy boundaries.
 

@@ -30,6 +30,7 @@ namespace App.Application
             services.AddScoped<DeleteCreativityUseCase>();
             services.AddScoped<ICreativityFeedbackService, CreativityFeedbackService>();
             services.AddScoped<GetCreativityFeedbackSummaryUseCase>();
+            services.AddScoped<PublicQuestionService>();
             services.AddScoped<GenerateTokenUseCase>();
             services.AddScoped<GenerateRefreshTokenUseCase>();
             services.AddScoped<RegisterUserUseCase>();
