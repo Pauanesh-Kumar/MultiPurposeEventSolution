@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101a35">
-  <meta name="description" content="Interactive portfolio case study for the Multi-Purpose Event .NET API.">
-  <title>Multi-Purpose Event Solution | Portfolio Case Study</title>
+  <meta name="description" content="Interactive portfolio case study for the Angular, .NET API and AI-enabled Multi-Purpose Event platform.">
+  <title>Multi-Purpose Event Solution | Full-Stack AI Portfolio Case Study</title>
   <style>
     :root {
       color-scheme: light;
@@ -96,9 +96,9 @@
     <header class="hero">
       <div class="eyebrow">Software engineering · Portfolio case study</div>
       <h1>Multi-Purpose<br>Event Solution</h1>
-      <p class="subtitle">A layered .NET API for account registration and secure JWT access / refresh-token workflows, backed by SQL Server.</p>
+      <p class="subtitle">An Angular 20 creative-work UI, layered .NET API, SQL Server and server-side AI integrations—with clear privacy and deployment boundaries.</p>
       <div class="chips" aria-label="Technology highlights">
-        <span class="chip">.NET 10</span><span class="chip">ASP.NET CORE</span><span class="chip">SQL SERVER</span><span class="chip">JWT + BCrypt</span>
+        <span class="chip">ANGULAR 20</span><span class="chip">.NET 10 API</span><span class="chip">SQL SERVER</span><span class="chip">AI + ML.NET</span>
       </div>
     </header>
 
@@ -109,6 +109,7 @@
       <div class="tabs" role="tablist" aria-label="Portfolio case study sections">
         <button class="tab" id="tab-overview" role="tab" aria-selected="true" aria-controls="overview" tabindex="0">Overview</button>
         <button class="tab" id="tab-architecture" role="tab" aria-selected="false" aria-controls="architecture" tabindex="-1">Architecture</button>
+        <button class="tab" id="tab-ai" role="tab" aria-selected="false" aria-controls="ai" tabindex="-1">AI features</button>
         <button class="tab" id="tab-workflows" role="tab" aria-selected="false" aria-controls="workflows" tabindex="-1">Business flows</button>
         <button class="tab" id="tab-api" role="tab" aria-selected="false" aria-controls="api" tabindex="-1">API & stack</button>
         <button class="tab" id="tab-delivery" role="tab" aria-selected="false" aria-controls="delivery" tabindex="-1">Quality & delivery</button>
@@ -116,10 +117,10 @@
 
       <section class="panel active" id="overview" role="tabpanel" aria-labelledby="tab-overview" tabindex="0">
         <div class="grid">
-          <article class="tile"><strong>Account registration</strong><p>Validates email and roles, rejects duplicate users, and BCrypt-hashes passwords before persistence.</p></article>
-          <article class="tile"><strong>Token authentication</strong><p>Verifies credentials and issues a signed JWT plus a cryptographically random refresh token.</p></article>
-          <article class="tile"><strong>Refresh-token rotation</strong><p>Checks the stored token pair and expiry, then replaces the previous pair for that user.</p></article>
-          <article class="tile"><strong>Observable API boundary</strong><p>Controller-based endpoints, Swagger/OpenAPI, Serilog request logging, JSON responses, and centralized exception handling.</p></article>
+          <article class="tile"><strong>Creative workspace</strong><p>Type-aware authoring, private/public visibility, uploads, reactions and comments.</p></article>
+          <article class="tile"><strong>Secure API boundary</strong><p>JWT ownership checks, SQL persistence, Swagger/OpenAPI, Serilog and centralized errors.</p></article>
+          <article class="tile"><strong>AI-assisted creation</strong><p>Optional Q&A and writing review through a separate AI service; suggestions stay user-controlled.</p></article>
+          <article class="tile"><strong>Recommendation & insight</strong><p>Author sentiment summaries plus local ML.NET poetry recommendations.</p></article>
         </div>
       </section>
 
@@ -133,7 +134,18 @@
           <article class="layer domain"><span class="number">INNER CORE</span><h3>App.Domain</h3><p>Use cases, entities, roles and repository/security contracts.</p></article>
         </div>
         <div class="rule"><strong>Dependency rule:</strong> API → Application and Infrastructure; Application → Domain; Infrastructure → Domain. Neither inner project references the other.</div>
-        <p>SQL Server is accessed by Infrastructure via EF Core. Infrastructure implements repository and security contracts defined in Domain.</p>
+        <p>SQL Server is accessed by Infrastructure via EF Core. Infrastructure implements repository and security contracts defined in Domain. The browser calls the main API only; the API makes server-to-server requests to the separately deployed AI service. Poetry recommendations use a model hosted inside the main API.</p>
+      </section>
+
+      <section class="panel" id="ai" role="tabpanel" aria-labelledby="tab-ai" tabindex="0" hidden>
+        <h2>AI and recommendation flows</h2>
+        <div class="grid">
+          <article class="tile"><strong>Public questions</strong><p>The API sends excerpts from recent public creations to the AI service, validates returned source IDs, and rechecks the source snapshot before returning answer links. Answers and citations can be wrong.</p></article>
+          <article class="tile"><strong>Writing review</strong><p>The signed-in author explicitly submits the current draft. Private text may be forwarded to the configured model provider; suggestions are displayed separately and are never applied automatically.</p></article>
+          <article class="tile"><strong>Author sentiment</strong><p>The API checks ownership, aggregates SQL reactions, and optionally classifies public comments using the AI service's trained ML model or configured chat mode. Labels are estimates.</p></article>
+          <article class="tile"><strong>Poetry recommendations</strong><p>The main API trains an in-memory ML.NET model using up to 1,000 public poems and ranks unseen items from positive browser reactions; cold starts fall back to recent public poems.</p></article>
+        </div>
+        <div class="rule"><strong>Data boundary:</strong> Angular never holds AI credentials. Questions, explicitly submitted drafts, and public comments can be sent server-to-server to the configured AI service/provider. Provider retention depends on deployment; do not send sensitive text without permission.</div>
       </section>
 
       <section class="panel" id="workflows" role="tabpanel" aria-labelledby="tab-workflows" tabindex="0" hidden>
@@ -141,17 +153,23 @@
         <ol class="steps"><li>Receive registration details at the API boundary.</li><li>Map request to the domain user; hash password with BCrypt.</li><li>Validate email and role, then check for duplicate account.</li><li>Persist the user and assigned role through EF Core.</li></ol>
         <h3 style="margin-top:28px">Sign in and refresh</h3>
         <ol class="steps"><li>POST credentials in JSON; never put passwords in URLs or logs.</li><li>Verify the stored BCrypt hash, then issue JWT and random refresh token.</li><li>Persist the current token pair and expiry in SQL Server.</li><li>On refresh, validate claims, pair and expiry; rotate to a new pair.</li></ol>
+        <h3 style="margin-top:28px">User-initiated AI assistance</h3>
+        <ol class="steps"><li>Angular sends a request to the main API, never directly to the AI service.</li><li>The API holds the service key and forwards only the content needed for that feature.</li><li>Public Q&A returns validated source links; author feedback stays owner-authorized.</li><li>AI answers and labels remain advisory; local poetry ranking is a separate ML.NET feature.</li></ol>
       </section>
 
       <section class="panel" id="api" role="tabpanel" aria-labelledby="tab-api" tabindex="0" hidden>
         <div class="endpoint"><span class="method">POST</span><code>/api/User/register-user</code><p>Register a user with name, email, password, phone number and roles.</p></div>
         <div class="endpoint"><span class="method">POST</span><code>/api/Token/generate-token</code><p>Accepts <code>GenerateTokenRequestDto</code> as JSON; returns access and refresh tokens.</p></div>
         <div class="endpoint"><span class="method">POST</span><code>/api/Token/token-refresh</code><p>Accepts the current token pair and returns a replacement pair.</p></div>
-        <div class="endpoint"><span class="method">CRUD</span><code>/api/Creativity</code><p>Authors manage typed creative work; visibility and ownership are enforced by the API.</p></div>
+        <div class="endpoint"><span class="method">CRUD</span><code>/api/Creativity</code><p>Authors manage typed work, media and visibility; ownership is enforced by the API.</p></div>
+        <div class="endpoint"><span class="method">POST</span><code>/api/public-questions</code><p>Optional AI answer grounded in recent public creations; source IDs are validated.</p></div>
+        <div class="endpoint"><span class="method">POST</span><code>/api/writing-assistant/review</code><p>Authenticated, user-requested writing suggestions; draft text may be private.</p></div>
+        <div class="endpoint"><span class="method">GET</span><code>/api/Creativity/{id}/feedback-summary</code><p>Owner-only reaction summary and optional AI comment sentiment.</p></div>
+        <div class="endpoint"><span class="method">GET</span><code>/api/poetry-recommendations</code><p>Main-API ML.NET content similarity using public poetry and browser reactions.</p></div>
         <div class="grid">
           <article class="tile"><strong>Platform & data</strong><p>.NET 10 · ASP.NET Core · EF Core · SQL Server</p></article>
-          <article class="tile"><strong>Identity & mapping</strong><p>JWT bearer · BCrypt · AutoMapper 16.3.0</p></article>
-          <article class="tile"><strong>Observability & docs</strong><p>Serilog · Swagger / OpenAPI</p></article>
+          <article class="tile"><strong>Identity & mapping</strong><p>JWT bearer · BCrypt · AutoMapper</p></article>
+          <article class="tile"><strong>AI & ML</strong><p>Separate AI service · ML.NET local recommendation model</p></article>
           <article class="tile"><strong>Testing & delivery</strong><p>xUnit · Moq · Bogus · Docker · GitHub Actions · Azure / Kubernetes assets</p></article>
         </div>
       </section>
@@ -159,12 +177,12 @@
       <section class="panel" id="delivery" role="tabpanel" aria-labelledby="tab-delivery" tabindex="0" hidden>
         <div class="grid">
           <article class="tile"><strong>Architecture</strong><p>Separated API, Application, Domain and Infrastructure projects. API composes dependencies; inner projects depend on Domain contracts.</p></article>
-          <article class="tile"><strong>Security and Creativity</strong><p>Sign-in uses a POST body; Creativity writes use the validated user's identity and restrict private work to its author.</p></article>
-          <article class="tile"><strong>Build verification</strong><p>Automated tests verify API contracts, creativity types, and owner-aware use cases.</p></article>
-          <article class="tile"><strong>Honest delivery status</strong><p>CI builds/tests/analyzes. CD is gated, but image publishing, pod secrets and database migrations still need implementation.</p></article>
+          <article class="tile"><strong>Security and data boundaries</strong><p>Creativity writes use the validated user's identity. AI keys stay server-side; submitted drafts and public comments can be forwarded to a provider.</p></article>
+          <article class="tile"><strong>Build verification</strong><p>Unit and mocked contract tests cover API/domain behavior; full live SQL and AI-provider end-to-end verification remains outstanding.</p></article>
+          <article class="tile"><strong>Honest delivery status</strong><p>CI builds/tests/analyzes. CD is gated; image publishing, pod secrets and baseline database migrations still need implementation.</p></article>
         </div>
-        <p style="margin-top:22px"><span class="status">Implemented · Authentication and Creativity</span> <span class="status roadmap">Roadmap · Production deployment</span></p>
-        <p>Type-aware Creativity CRUD is wired through the API, domain ownership rules, and SQL persistence. The <a href="https://github.com/Pauanesh-Kumar/Pauanesh-Kumar-MultiPurposeEvent-UI">Angular UI</a> is maintained in a separate repository. Catalog/cart/order/payment API workflows and production deployment automation remain follow-up work.</p>
+        <p style="margin-top:22px"><span class="status">Implemented · UI, API and AI integrations</span> <span class="status roadmap">Roadmap · Production deployment</span></p>
+        <p>Creativity CRUD, media and interactions are implemented with optional AI Q&A, writing review and comment sentiment. Local ML.NET recommendations are separate from the AI service. See the <a href="https://github.com/Pauanesh-Kumar/Pauanesh-Kumar-MultiPurposeEvent-UI">Angular UI</a> and <a href="https://github.com/Pauanesh-Kumar/MultiPurposeEvent.Ai/tree/CoreMvcRepository">AI service</a> repositories. Catalog/cart/order/payment API workflows and production deployment automation remain follow-up work.</p>
       </section>
     </section>
 

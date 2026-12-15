@@ -9,18 +9,19 @@ This is the current architecture reference for the checked-in solution. It uses 
 3. [Runtime workflows](#runtime-workflows)
 4. [Cross-cutting behavior](#cross-cutting-behavior)
 5. [Data architecture](#data-architecture)
-6. [Security architecture](#security-architecture)
-7. [Deployment architecture](#deployment-architecture)
-8. [Testing strategy](#testing-strategy)
-9. [Design decisions and trade-offs](#design-decisions-and-trade-offs)
-10. [Current limitations and follow-up](#current-limitations-and-follow-up)
-11. [Glossary](#glossary)
+6. [AI architecture and workflows](#ai-architecture-and-workflows)
+7. [Security architecture](#security-architecture)
+8. [Deployment architecture](#deployment-architecture)
+9. [Testing strategy](#testing-strategy)
+10. [Design decisions and trade-offs](#design-decisions-and-trade-offs)
+11. [Current limitations and follow-up](#current-limitations-and-follow-up)
+12. [Glossary](#glossary)
 
 ## Scope and system context
 
-The solution is a .NET 10 ASP.NET Core Web API. Implemented workflows include user registration, credential verification, JWT access-token issuing, refresh-token exchange, and type-aware Creativity CRUD backed by SQL Server. The [Angular UI](https://github.com/Pauanesh-Kumar/Pauanesh-Kumar-MultiPurposeEvent-UI) is maintained in a separate repository; `App.Presentation` is excluded from backend repository clones.
+The system combines the Angular 20 browser UI, the .NET 10 ASP.NET Core main API, and a separately deployed AI service. The main API implements authentication, type-aware Creativity, attachments and public interactions backed by SQL Server. The Angular UI and AI service have independent repositories and release lifecycles; `App.Presentation` is excluded from backend repository clones.
 
-Catalog, cart, order, and payment tables are present in the EF Core model, but corresponding API workflows are not implemented. Creativity is implemented in the API. The database has no baseline EF migration; a scoped SQL script creates or upgrades the creative-work table in an already-provisioned application database.
+The main API proxies public Q&A, optional writing review and optional feedback sentiment to the AI service. Browser requests go only to the main API, which owns the service credentials. Public poetry recommendations instead use the API's in-process ML.NET model. Event RAG/agents belong to the separate AI service; they are not the Angular `/questions` feature. Catalog, cart, order and payment tables exist without API workflows. The database has no baseline EF migration; checked-in SQL scripts extend an already-provisioned application database.
 
 ```mermaid
 flowchart LR
@@ -32,6 +33,22 @@ flowchart LR
 	Client -->|Bearer token + JSON| API
 	Swagger -->|HTTP + JSON| API
 	API -->|EF Core| DB
+```
+
+The preceding diagram is an API-only request view; the integrated topology below adds the Angular UI, AI service and local recommendation model.
+
+### Full application topology
+
+```mermaid
+flowchart LR
+	Browser[Angular 20 browser UI] -->|HTTP / JSON / JWT| API[ASP.NET Core main API]
+	API --> APP[Application services and Domain use cases]
+	API --> INFRA[Infrastructure adapters]
+	INFRA --> SQL[(Main SQL Server)]
+	API -->|Q&A, writing review, optional sentiment| AIS[Separate AI service]
+	AIS --> AIPG[(AI service PostgreSQL / pgvector)]
+	API -->|Local poetry ranking| ML[In-process ML.NET model]
+	ML --> SQL
 ```
 
 ## Projects and dependency rules
@@ -78,6 +95,52 @@ The API-hosted poetry recommendation worker checks the latest 1,000 public poems
 
 The API uses controller routes under `/api/[controller]`. Sign-in credentials are sent in the request body; the GET/query-string behavior shown in the older uploaded architecture files is no longer current.
 
+### AI architecture and workflows
+
+The Angular UI calls only the main API. AI endpoints, provider credentials and model selection are configured on the server; no AI key or direct AI-service URL is shipped to the browser. The main API validates the AI-service response and returns bounded results to the UI.
+
+```mermaid
+flowchart LR
+    subgraph Angular[Angular browser UI]
+        Questions[/questions/]
+        Review[Create/edit writing review]
+        Summary[Author feedback summary]
+        Feed[Public poetry feed]
+    end
+    subgraph MainAPI[ASP.NET Core main API]
+        QAPI[POST /api/public-questions]
+        WAPI[POST /api/writing-assistant/review]
+        FAPI[GET /api/Creativity/{id}/feedback-summary]
+        RecAPI[GET /api/poetry-recommendations]
+        Recommender[ML.NET trainer and in-memory vectors]
+    end
+    SQL[(Main SQL Server)]
+    AI[Separate AI service]
+    AIPG[(AI service PostgreSQL / temporary pgvector search)]
+    Questions --> QAPI
+    Review --> WAPI
+    Summary --> FAPI
+    Feed --> RecAPI
+    QAPI -->|Recent public work + question| AI
+    WAPI -->|User-submitted draft| AI
+    FAPI -->|Comment batches; MlNet or Chat mode| AI
+    AI --> AIPG
+    QAPI --> SQL
+    FAPI --> SQL
+    RecAPI --> SQL
+    SQL --> Recommender
+    Recommender --> RecAPI
+```
+
+| Feature and UI | Main API behavior | AI/model behavior and boundaries |
+| --- | --- | --- |
+| Public Q&A at `/questions` | `POST /api/public-questions` retrieves up to 50 recent public creations, sends excerpts capped at 3,000 characters, then validates returned answer/source IDs and rechecks the source snapshot before returning links. A changed/deleted/restricted source returns 409. | The AI service embeds the question and candidates per request, selects up to five relevant works using temporary PostgreSQL/pgvector storage, and generates an answer. Older works are not searched; answers/citations can be wrong. No persistent creativity vector index is maintained. |
+| Writing suggestions on create/edit | Authenticated `POST /api/writing-assistant/review` forwards text to the configured AI service; response is bounded and shown separately by Angular. | Drafts may be private/unpublished. The user explicitly requests a review; suggestions are never applied automatically. Provider retention/data handling depends on deployment. Do not send sensitive content without permission. |
+| Author feedback at `/user/creativity/summary/{id}` | `GET /api/Creativity/{id}/feedback-summary` enforces author ownership, loads reactions/comments from SQL Server, aggregates reaction categories and asks the configured sentiment analyzer to classify comment batches. | `AiSentiment:Mode=MlNet` (default) calls the AI service's trained sentiment model; optional `Chat` mode calls chat inference and intentionally has no fabricated confidence score. Results may be unavailable, rate-limited, or inaccurate; the UI presents status and estimates. |
+| Public poetry recommendations | `GET /api/poetry-recommendations` queries current public poetry and browser reaction IDs, excludes seen entries and returns `similar` or `recent` mode. | A hosted API worker trains an ML.NET text-feature model on at most the 1,000 most recently updated public poems at startup and every minute. It remains in memory per API instance. Positive reactions seed similarity; no private/draft text is trained. Cold starts or no positive seeds fall back to recent items. |
+
+AI integration configuration uses `AiWriting:BaseUrl`/`ApiKey` and `AiSentiment:BaseUrl`/`ApiKey`/`Mode`. Writing and Q&A enforce HTTPS except for loopback HTTP in Development; the sentiment client accepts HTTP or HTTPS, so configure HTTPS for production. Writing and Q&A share the bounded `writing-ai` HTTP client; sentiment has a separate timeout, truncates each comment to 2,000 characters, and caches validated labels by SHA-256 text hash for 24 hours. The default sentiment batch limit is 15 new texts in ML mode and 5 in Chat mode; configuration may set a batch from 1 to 50. Only `Positive`, `Neutral`, and `Negative` labels are accepted; Chat mode does not invent a confidence score. See the [backend README](../README.md#ai-and-angular-integration) and AI application's integration guide for service setup.
+
 ### Creativity authoring and visibility
 
 ```mermaid
@@ -105,7 +168,7 @@ sequenceDiagram
 	Client-->>Author: Display result
 ```
 
-`GET /api/Creativity/author/{authorId}` supports optional `?type=Story`; `GET /api/Creativity/{id}` reads a single item. Supported types are `Poetry`, `Story`, `Song`, `VisualArt`, `Photography`, and `Other`. Anonymous users see only public work, while authors can see their private work and drafts. Writes require authentication and ownership; missing or non-owned IDs return 404. Both create and update require a type. Create defaults to public if status is omitted; updates require an explicit status to avoid accidentally publishing private work. An optional `mediaUrl` is stored as a link; no upload service is implemented. Existing `/api/Poetry` clients must switch to `/api/Creativity`.
+`GET /api/Creativity/author/{authorId}` supports optional `?type=Story`; `GET /api/Creativity/{id}` reads a single item. Supported types are `Poetry`, `Story`, `Song`, `VisualArt`, `Photography`, and `Other`. Anonymous users see only public work, while authors can see their private work and drafts. Writes require authentication and ownership; missing or non-owned IDs return 404. Both create and update require a type. Create defaults to public if status is omitted; updates require an explicit status to avoid accidentally publishing private work. An optional `mediaUrl` is stored as a link. Separately, each creation may have one validated upload stored in SQL Server through the media endpoints; the UI supports image/video/document files with a 25 MiB limit. Existing `/api/Poetry` clients must switch to `/api/Creativity`.
 
 ### User registration
 
@@ -189,6 +252,7 @@ The request body is `GenerateTokenRequestDto` and requires both `Email` and `Pas
 - **Logging:** Serilog request logging is enabled by the API host. The token controller no longer logs credentials.
 - **API description:** Swagger/OpenAPI is registered by the API host and exposed at `/swagger`.
 - **CORS:** the `FrontendOnly` policy allows only the single origin in `Cors:FrontendOrigin`, the methods GET/POST/PUT/DELETE, and the `Authorization` and `Content-Type` headers, without credentials. A middleware also returns 403 for browser requests carrying a different `Origin` (same-origin Swagger and requests without an `Origin` header pass). CORS is a browser control; JWT authorization remains the real access protection.
+- **AI adapters:** question answering and writing review are API proxy endpoints authenticated with a backend-held service key. Sentiment analysis is an application/domain service abstraction implemented by the Infrastructure HTTP client; API-local poetry recommendations do not call the external AI service.
 
 ## Data architecture
 
@@ -196,7 +260,7 @@ The request body is `GenerateTokenRequestDto` and requires both `Email` and `Pas
 
 Each user has the latest access/refresh-token pair persisted in the user-token table. Signing in or refreshing replaces the previous record. The current repository stores token values directly rather than storing only a cryptographic hash of the refresh token; hashing refresh tokens at rest is a recommended hardening step.
 
-There is no baseline EF migration history for the application schema. `App.Infrastructure/Data/Sql/20261121_CreateCreativities.sql` creates the creative-work table or upgrades an existing `dbo.Poems` table with type `Poetry`, assuming `dbo.Users` already exists. It refuses to run when both tables exist; resolve that situation manually. The script has not been integration-tested against live SQL Server; back up and validate it on an isolated copy before applying it. The CD database-update command cannot initialize the full schema as written.
+There is no baseline EF migration history for the application schema. `App.Infrastructure/Data/Sql/20261121_CreateCreativities.sql` creates the creative-work table or upgrades an existing `dbo.Poems` table with type `Poetry`, assuming `dbo.Users` already exists. Follow-on scripts create interactions, reactions, comment threads, direct messages, and media. These main-API features use SQL Server; the separate AI service owns its PostgreSQL model/training and temporary pgvector state. The scripts have not been integration-tested against live SQL Server; back up and validate them on an isolated copy before applying. The CD database-update command cannot initialize the full schema as written.
 
 ## Security architecture
 
@@ -207,6 +271,8 @@ There is no baseline EF migration history for the application schema. `App.Infra
 | Access tokens | `TokenService` issues signed JWTs with configured issuer, audience, expiry, and user claims. The API validates incoming signed tokens with configured validation parameters. | Keep JWT signing material in a secret store/environment, not source control. |
 | Refresh tokens | Random refresh tokens are checked against the stored token pair and expiry; refresh rotates the pair. | Current stored refresh token is not hashed at rest; consider hashing and constant-time comparison. |
 | Creativity ownership | Authenticated write actions derive `AuthorId` from the validated JWT `UserId` claim; non-public reads are author-only. | Keep authorization checks in domain use cases even if the UI also hides other authors' controls. |
+| AI service credentials | The main API sends `X-Api-Key` server-to-server. Writing and Q&A require HTTPS except local loopback in Development; sentiment accepts HTTP or HTTPS. | Configure sentiment with HTTPS in production; keep keys in secret configuration, rotate them, and never expose them in Angular or logs. |
+| AI content handling | Public Q&A sends recent public excerpts; writing review sends the submitted draft; sentiment sends public comments from the author's creativity summary. | Public visibility does not imply consent to provider retention; private drafts require explicit user action. Assess provider policies, retention and consent before deployment. Model results are advisory, not verified facts. |
 | Error details | The exception middleware only includes full exception details in Development. | Do not enable Development settings in production. |
 | Cross-origin access | CORS is restricted to one configured Angular origin, specific methods and headers. | Set `Cors__FrontendOrigin` for each deployed environment. |
 

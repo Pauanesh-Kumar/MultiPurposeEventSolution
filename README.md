@@ -1,10 +1,10 @@
 # Multi-Purpose Event Solution
 
-A layered ASP.NET Core Web API for user registration, JWT (JSON Web Token) authentication, and author-owned creative work, built on .NET 10 and SQL Server.
+A .NET 10 ASP.NET Core API for the Angular creative-work platform, with SQL Server persistence, JWT authentication, optional AI features, and a local ML.NET recommendation model.
 
 **Freelancer portfolio:** [Project overview PNG](docs/freelancer-portfolio.png) · [Animated portfolio GIF](docs/freelancer-portfolio.gif) · [Interactive case study](docs/freelancer-portfolio.html).
 
-**Status:** User authentication and type-aware Creativity create/read/update/delete workflows are implemented in the API and SQL persistence. Commerce workflows and production-ready Azure deployment remain incomplete. The Angular frontend is maintained separately at [Pauanesh-Kumar/Pauanesh-Kumar-MultiPurposeEvent-UI](https://github.com/Pauanesh-Kumar/Pauanesh-Kumar-MultiPurposeEvent-UI); `App.Presentation` is excluded from backend repository clones.
+**Status:** Authentication, type-aware Creativity workflows, attachments and interactions are implemented in the API. The UI also integrates optional AI questions, writing suggestions and author sentiment summaries through the API, with local ML.NET poetry recommendations. Commerce workflows and production-ready Azure deployment remain incomplete. The Angular frontend is maintained separately at [Pauanesh-Kumar/Pauanesh-Kumar-MultiPurposeEvent-UI](https://github.com/Pauanesh-Kumar/Pauanesh-Kumar-MultiPurposeEvent-UI); `App.Presentation` is excluded from backend repository clones.
 
 ## Table of contents
 
@@ -38,14 +38,12 @@ For the complete three-project view, read [architecture](https://github.com/Paua
 
 **Implemented**
 
-- User registration with email and role validation, duplicate-email rejection, and BCrypt password hashing
-- JWT access token issuing after credential verification
-- Refresh-token flow that validates the stored token pair and replaces it with a new one
-- Common JSON response wrapping and centralized exception handling
-- Type-aware creativity creation, author-owned updates/deletes, and public/private/draft visibility
-- Creativity types including poetry, stories, songs, visual art, photography, and other; author foreign key and SQL schema upgrade script
-- Swagger / OpenAPI documentation and Serilog request logging
-- xUnit tests for creativity visibility, type filtering, validation, ownership, and CRUD use cases
+- User registration, JWT access/refresh-token rotation, BCrypt password hashing, and centralized API responses/errors
+- Type-aware creativity authoring, public/private/draft visibility, owner-only updates, media uploads, reactions and comments
+- Optional AI public Q&A over recent public creations and authenticated AI writing review through the separate AI service
+- Author-only feedback summaries with reaction aggregates and optional AI-service sentiment (trained ML.NET model or chat inference)
+- In-process ML.NET poetry recommendations trained from public poems and personalized using browser reactions
+- Swagger / OpenAPI documentation, Serilog request logging, and xUnit coverage for API/domain behaviors
 
 **Present but not yet exposed or complete**
 
@@ -56,22 +54,26 @@ For the complete three-project view, read [architecture](https://github.com/Paua
 
 ```mermaid
 flowchart LR
-    Client[HTTP client / Swagger UI] --> API[App.API]
+    Browser[Browser] --> UI[Angular 20 UI]
+    UI -->|HTTP / JSON / JWT| API[App.API]
     API --> APP[App.Application]
     APP --> DOMAIN[App.Domain]
     INFRA[App.Infrastructure] --> DOMAIN
-    INFRA --> SQL[(SQL Server)]
     API --> INFRA
+    INFRA --> SQL[(SQL Server)]
+    API -->|Q&A, writing review, optional sentiment| AIS[Separate AI service]
+    AIS --> AIDB[(AI service PostgreSQL / pgvector)]
+    API -->|Local recommendation model| ML[In-memory ML.NET]
+    ML --> SQL
 ```
 
-- **App.API** hosts the web application, controllers, and middleware.
-- **App.Application** orchestrates use cases with services, DTOs (Data Transfer Objects), and mappings.
-- **App.Domain** holds models, contracts, roles, and use cases.
-- **App.Infrastructure** implements data access (EF Core) and security (BCrypt, JWT).
+- **Angular UI** calls the main API; AI service credentials remain server-side and are never placed in browser configuration.
+- **App.API** hosts HTTP controllers, middleware, authentication, and dependency composition. Application orchestrates use cases; Domain owns business rules; Infrastructure implements persistence and security adapters.
+- **AI service** handles optional public Q&A, writing review, and comment sentiment. Poetry recommendations are a separate in-process ML.NET feature in the main API; event RAG/agents are outside this application.
 
 Project dependencies point inward: Application depends on Domain, and Infrastructure implements Domain contracts. The API is the composition root and references both Application and Infrastructure to wire implementations into the dependency-injection container. Domain has no project dependencies.
 
-For the full system context, project diagram, request sequences, security/data design, and deployment notes, see [docs/architecture.md](docs/architecture.md).
+For end-to-end workflows, security/data boundaries, AI data handling, and deployment notes, see [docs/architecture.md](docs/architecture.md). The UI-specific view is in the [Angular architecture guide](https://github.com/Pauanesh-Kumar/Pauanesh-Kumar-MultiPurposeEvent-UI/blob/master/docs/architecture.md).
 
 ## Technology stack
 
@@ -80,6 +82,7 @@ For the full system context, project diagram, request sequences, security/data d
 | Runtime and API | .NET 10, ASP.NET Core controllers, Swagger / OpenAPI |
 | Data access | Entity Framework Core (EF Core) with the SQL Server provider |
 | Authentication | JWT bearer authentication, BCrypt password hashing, cryptographically random refresh tokens |
+| AI and recommendations | Separate AI service for Q&A, writing review and optional sentiment; API-local ML.NET poetry recommendations |
 | Mapping and logging | AutoMapper, Serilog (console and file sinks, request logging) |
 | Testing | xUnit, Moq, Bogus, coverlet coverage collection |
 | Delivery | Docker, GitHub Actions, SonarQube, Azure Bicep, Kubernetes |
@@ -185,8 +188,8 @@ Open `/swagger` on the address the host prints to explore the API. `App.API/App.
 | `Jwt__Audience` | Audience written to and expected in access tokens |
 | `Jwt__TokenExpiryInMinutes` | Lifetime of an access token, in minutes |
 | `Jwt__RefreshTokenExpiryInDays` | Lifetime of a refresh token, in days |
-| `AiSentiment__BaseUrl` / `AiSentiment__ApiKey` | Optional. URL (and `X-Api-Key`, if the AI API requires one) of MultiPurposeEvent.Ai. Used server-side by `GET api/Creativity/{id}/feedback-summary` to classify comment sentiment. Empty = AI analysis disabled. Development: `http://localhost:57227`. The AI model must be trained first (otherwise the summary reports "model not trained"). |
-| `AiWriting__BaseUrl` / `AiWriting__ApiKey` | AI service URL and service key for writing review and public Q&A. HTTPS is required except for loopback HTTP in Development. Configure the AI service in `ApiKey` or `Hybrid` mode and configure its chat deployment. Never put the key in Angular. |
+| `AiSentiment__BaseUrl` / `AiSentiment__ApiKey` | Optional. URL and optional `X-Api-Key` for the AI service; used server-side by author-only `GET api/Creativity/{id}/feedback-summary`. Empty disables comment analysis. `AiSentiment:Mode` selects `MlNet` (default) or `Chat`; timeout and batch size are configurable. ML sentiment requires a trained model in the AI application's PostgreSQL database. |
+| `AiWriting__BaseUrl` / `AiWriting__ApiKey` | AI service URL and required service key for writing review and public Q&A. HTTPS is required except for loopback HTTP in Development. Configure the AI service's supported provider/chat deployment. `AiWriting:TimeoutSeconds` defaults to 45. Never put the key in Angular. |
 | `Cors__FrontendOrigin` | The single Angular UI origin allowed to call the API from a browser (for example `https://ui.example.com`, no trailing slash). Empty or `*` blocks all cross-origin calls. Development uses `http://localhost:4200`. |
 
 In hosted environments, set these as environment variables or protected secrets. Never commit credentials or signing keys. The AI API's opt-in JWT mode needs the same rotated secret, issuer and active-environment audience; see its README. A shared HS256 secret lets each holder sign tokens, so use asymmetric signing for stronger service separation. Review the tracked environment-specific configuration and rotate any exposed database credentials as well.
@@ -199,7 +202,7 @@ The create and edit forms can optionally request suggestions via authenticated `
 
 ### Public questions and private messages
 
-`/questions` asks the main API, which sends excerpts (up to 3,000 characters each) from the 50 newest public creations to the AI service. The AI service embeds the question and candidates per request and uses a temporary PostgreSQL pgvector table to select up to five semantically similar works. This requires a working chat model and a 1,536-dimensional embedding model; embedding up to 51 inputs per request adds latency and provider costs. The main API rechecks all supplied items before returning the generated answer and links. If a source changed or became private or was deleted during the call, it returns 409 and the user can retry. No persistent creativity vector index is maintained, so removal from this flow requires no index cleanup. Older works are not searched, and answers and citations can be incorrect. Content public at retrieval can still be sent to the model provider before a subsequent visibility change. General AI knowledge is not verified against external sources. No creativity recommendations are implemented.
+`/questions` asks the main API, which sends excerpts (up to 3,000 characters each) from the 50 newest public creations to the AI service. The AI service embeds the question and candidates per request and uses a temporary PostgreSQL pgvector table to select up to five semantically similar works. This requires a working chat model and a 1,536-dimensional embedding model; embedding up to 51 inputs per request adds latency and provider costs. The main API rechecks all supplied items before returning the generated answer and links. If a source changed or became private or was deleted during the call, it returns 409 and the user can retry. No persistent creativity vector index is maintained, so removal from this flow requires no index cleanup. Older works are not searched, and answers and citations can be incorrect. Content public at retrieval can still be sent to the model provider before a subsequent visibility change. General AI knowledge is not verified against external sources. Public poetry similarity recommendations are implemented separately by the main API's local ML.NET model (see [Poetry recommendations](#poetry-recommendations)).
 
 `/messages` supports name search, conversations and 10-second polling for signed-in users. The main API stores messages in SQL Server and only returns each participant's copy. Deleting a conversation hides existing messages for that user; the other participant retains their copy until they delete it too, after which messages deleted by both are physically removed. New messages can start a new visible conversation. Database backups may retain deleted content; messages are not end-to-end encrypted and are not sent to AI. Access controls, retention, backups, user blocking, abuse handling and distributed rate limiting must be assessed before production use.
 
@@ -225,6 +228,15 @@ Apply the direct-messages SQL upgrade to each target database after taking and v
 | `PUT /api/Creativity/{id}` | Updates work owned by the authenticated user | Bearer token and JSON including type |
 | `DELETE /api/Creativity/{id}` | Deletes work owned by the authenticated user | Bearer token |
 
+AI-facing endpoints include public `POST /api/public-questions`, authenticated `POST /api/writing-assistant/review`, and author-only `GET /api/Creativity/{id}/feedback-summary`; local poetry suggestions use `GET /api/poetry-recommendations`.
+
+| Additional GET route | Purpose | Input |
+| --- | --- | --- |
+| `GET /api/Creativity/{id}/feedback-summary` | Author-only reaction summary and optional AI comment sentiment | Bearer token; creation owner only |
+| `GET /api/poetry-recommendations` | Recent or browser-preference-ranked public poetry | `visitorId` GUID; optional `count` from 1–20 |
+
+See [AI and Angular integration](#ai-and-angular-integration) and the [AI architecture](docs/architecture.md#ai-architecture-and-workflows) for payload flow, modes and privacy boundaries.
+
 Sign-in now requires a POST with a JSON body; existing GET/query-string clients must be updated. Send credentials only over HTTPS. For example:
 
 ```json
@@ -234,7 +246,7 @@ Sign-in now requires a POST with a JSON body; existing GET/query-string clients 
 }
 ```
 
-The request and response schemas are available in Swagger. Every create and update request must include a `type`: `Poetry`, `Story`, `Song`, `VisualArt`, `Photography`, or `Other`. Updates must also explicitly include `status` (`Public`, `Private`, or `Draft`) so an omitted value cannot publish private work. The database stores type separately from status. Other users see only public items; updates and deletes are author-only, and inaccessible IDs return 404. `mediaUrl` stores an optional link; file uploads are not implemented. Existing clients must replace `/api/Poetry` with `/api/Creativity` and send `type` and, for updates, `status`.
+The request and response schemas are available in Swagger. Every create and update request must include a `type`: `Poetry`, `Story`, `Song`, `VisualArt`, `Photography`, or `Other`. Updates must also explicitly include `status` (`Public`, `Private`, or `Draft`) so an omitted value cannot publish private work. The database stores type separately from status. Other users see only public items; updates and deletes are author-only, and inaccessible IDs return 404. `mediaUrl` stores an optional external link; each creation may also have one file through the separate authenticated media endpoints. Existing clients must replace `/api/Poetry` with `/api/Creativity` and send `type` and, for updates, `status`.
 
 For example, send this JSON to `POST /api/Creativity` with an authenticated bearer token. A `PUT /api/Creativity/{id}` uses the same fields and requires the explicit status shown here:
 
@@ -249,7 +261,7 @@ For example, send this JSON to `POST /api/Creativity` with an authenticated bear
 }
 ```
 
-The API assigns the author and timestamps; do not send them as client-controlled values. `category`, `tags`, `dedication`, `mood`, and `mediaUrl` are optional. A create request without status defaults to `Public`; send `Draft` or `Private` explicitly when appropriate. Author lists are ordered by creation time, newest first. JSON responses use the common `Success`, `Data`, and `Message` envelope; successful deletion returns HTTP 204 with no body. See [the architecture reference](docs/architecture.md#creativity-authoring-and-visibility) for the full flow.
+The API assigns the author and timestamps; do not send them as client-controlled values. `category`, `tags`, `dedication`, `mood`, and `mediaUrl` are optional. A create request without status defaults to `Public`; send `Draft` or `Private` explicitly when appropriate. Author lists are ordered by creation time, newest first. JSON responses use the common `Success`, `Data`, and `Message` envelope; successful deletion returns HTTP 204 with no body. File attachments use the separate authenticated media endpoints documented in [Creativity file attachments](#creativity-file-attachments). See [the architecture reference](docs/architecture.md#creativity-authoring-and-visibility) for the full flow.
 
 ## Authentication flow
 
@@ -257,7 +269,7 @@ The API assigns the author and timestamps; do not send them as client-controlled
 2. **Sign in.** The stored BCrypt hash is verified, then a signed JWT and a random refresh token are created and saved, replacing any previous pair for that user.
 3. **Refresh.** The access token's signature, issuer, and audience are validated (an expired access token is allowed at this step), the stored pair must match, and the refresh-token expiry must not have passed. A new pair replaces the old one.
 
-Protected requests are authenticated by the JWT bearer middleware. Registration and token workflow diagrams are in [docs/architecture.md](docs/architecture.md#runtime-request-workflows).
+Protected requests are authenticated by the JWT bearer middleware. Registration and token workflow diagrams are in [docs/architecture.md](docs/architecture.md#runtime-workflows); AI flows are documented in [AI architecture and workflows](docs/architecture.md#ai-architecture-and-workflows).
 
 ## Testing
 
